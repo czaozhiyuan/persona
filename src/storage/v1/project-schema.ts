@@ -195,9 +195,11 @@ const analysisFields = { ...identity, modelId: text, modelVersion: text, observa
     port: shape({ kind: oneOf('port'), endpoint }),
   }),
 })) };
-const figureFields = { axis: oneOf('parameter', 'frequencyGHz', 'inputPowerDbm', 'opticalPowerDbm', 'offsetHz'),
+const figureAxisFields = { axis: oneOf('parameter', 'frequencyGHz', 'inputPowerDbm', 'opticalPowerDbm', 'offsetHz'),
   grid: oneOf('linear-count', 'linear-step', 'log-count', 'log-ratio', 'list'), start: text, stop: text,
-  spacing: text, list: text, scale: oneOf('linear', 'log'), auto: boolean, hiddenMetrics: list(text) };
+  spacing: text, list: text, scale: oneOf('linear', 'log') };
+const figureFields = { ...figureAxisFields, auto: boolean, hiddenMetrics: list(text) };
+const secondAxis = shape({ ...figureAxisFields, colorScale: oneOf('linear', 'log') }, { binding: shape({ instancePath, parameterId: text }) });
 const phasePoints = list(shape({}, { offsetHz: number, dbcHz: number }));
 const phaseInput = (kinds: string[]) => shape({ kind: oneOf(...kinds) }, { points: phasePoints });
 const phaseNoise = shape({ domain: oneOf('independent', 'correlated', 'multiple', 'conversion', 'nonlinear'),
@@ -214,7 +216,7 @@ const simulationProjectOptions = { namedLinks: list(link),
   instanceSettings: list(shape({ instancePath }, { name: text, parameterOverrides: dictionary(parameterValue), switchStateId: text })) };
 const comparison = shape({ id: number, time: text, axisLabel: text, names: list(text), revision: number, taskId: number,
   project: shape(simulationProjectFields, simulationProjectOptions), analysis: shape(analysisFields, analysisInputs), controls: shape(figureFields) });
-const analysis = shape(analysisFields, { ...analysisInputs, figure: shape(figureFields, { comparisons: list(comparison) }) });
+const analysis = shape(analysisFields, { ...analysisInputs, figure: shape(figureFields, { comparisons: list(comparison), second: secondAxis }) });
 const routeIdentity = { modulePath: instancePath, wire: byKind({
   connection: shape({ kind: oneOf('connection'), id: text }),
   mapping: shape({ kind: oneOf('mapping'), id: text }),

@@ -1,6 +1,16 @@
 import type { PhaseInput, PhasePoint, PhaseSettings } from '../../../model/v1/analysis';
 import { phaseDomains, phaseStageKey, phaseStagePlanes } from '../../../engine/v1/phase-noise';
 import type { PathTrace } from '../../../engine/v1/path-resolver';
+import type { PhaseContribution } from '../../../engine/v1/simulation-physics';
+import { formatNumber } from './figure-data';
+
+export function PhaseDetails({ terms }: { terms?: readonly PhaseContribution[] }) {
+  if (!terms) return null;
+  return <details><summary>相噪分项（dBc/Hz）</summary>
+    {terms.map((t,i) => <p key={i}>{t.plane} · {t.method} · {t.status === 'ok' ? formatNumber(t.value) : t.status === 'log-zero' ? '−∞' : t.reason}
+      {t.inputPowerDbm !== undefined && ' · 输入 ' + formatNumber(t.inputPowerDbm) + ' dBm'}{t.nfDb !== undefined && ' · NF ' + formatNumber(t.nfDb) + ' dB'}</p>)}
+  </details>;
+}
 
 function Points({ name, points, change }: { name: string; points: readonly PhasePoint[]; change: (p: PhasePoint[]) => void }) {
   function edit(index: number, field: keyof PhasePoint, text: string) {

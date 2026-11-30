@@ -16,6 +16,8 @@ export function remapAnalysisReferences(config: AnalysisConfiguration, path: Pat
       ? { kind: 'port', endpoint: endpoint(target.endpoint) }
       : { ...target, linkId: link(target.linkId), ...(target.endpoint && { endpoint: endpoint(target.endpoint) }) } })),
     ...(config.scanParameters && { scanParameters: config.scanParameters.map(parameter) }),
+    ...(config.figure?.second?.binding && { figure: { ...config.figure, second: { ...config.figure.second,
+      binding: parameter(config.figure.second.binding) } } }),
     ...(config.excitation?.opticalSources && { excitation: { ...config.excitation,
       opticalSources: config.excitation.opticalSources.map(s => ({ ...s, endpoint: endpoint(s.endpoint) })) } }),
   };

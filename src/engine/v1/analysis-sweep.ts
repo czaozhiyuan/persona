@@ -1,4 +1,4 @@
-import type { AnalysisConfiguration, ParameterBinding } from '../../model/v1/analysis';
+import type { AnalysisConfiguration, ParameterBinding, PointOverride } from '../../model/v1/analysis';
 import { freezeData } from '../../model/v1/freeze-data';
 import type { OpticalSource } from '../../model/v1/topology';
 import type { EndpointRef, Project } from '../../model/v1/types';
@@ -19,8 +19,22 @@ export type SweepAxis =
   | { kind: 'parameter'; binding: ParameterBinding }
   | { kind: 'excitation'; id: 'frequencyGHz' | 'inputPowerDbm' | 'offsetHz' }
   | { kind: 'excitation'; id: 'opticalPowerDbm'; endpoint: EndpointRef; channelId?: OpticalSource['channelId'] };
-export type SweepDefinition = { analysis: AnalysisConfiguration; axis: SweepAxis; sampling: SweepSampling };
-type SweepPoint = ReturnType<typeof solveAnalysisPoint> & { x: number };
+export type SweepDimension = { axis: SweepAxis; sampling: SweepSampling };
+export type SweepDefinition = SweepDimension & { analysis: AnalysisConfiguration; second?: SweepDimension };
+type SweepPoint = ReturnType<typeof solveAnalysisPoint> & { x: number; y?: number };
+export const maxGridPoints = 4096;
+
+export function sweepGrid(definition: SweepDefinition) {
+  const xs = sweepValues(definition.sampling);
+  const ys = definition.second && sweepValues(definition.second.sampling);
+  const total = xs.length * (ys?.length ?? 1);
+  if (ys) {
+    if (total > maxGridPoints) throw new Error(`二维扫描共 ${xs.length} × ${ys.length} = ${total} 个格点，上限为 ${maxGridPoints}。`);
+    if (new Set(xs).size !== xs.length || new Set(ys).size !== ys.length)
+      throw new Error('二维扫描每个轴上的坐标须唯一，请调整重复采样值。');
+  }
+  return { xs, ys, total };
+}
 type SweepStatus = 'running' | 'complete' | 'cancelled' | 'failed' | 'stale';
 type Progress = { taskId: number; completed: number; total: number };
 const samePath = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -41,66 +55,98 @@ function affectedBindings(project: Project, origin: ParameterBinding) {
   return affected;
 }
 
-function prepareSweep(project: Project, { analysis, axis }: SweepDefinition) {
+export function prepareSweep(project: Project, { analysis, axis, second }: SweepDefinition) {
   const model = analysisModels.find(m => m.id === analysis.modelId && m.version === analysis.modelVersion);
   if (!model) throw new Error('未知扫描模型或版本：' + analysis.modelId + '/' + analysis.modelVersion);
   const metrics = analysis.observations.map(o => {
     const metadata = model.results.find(r => r.id === o.metricId);
     if (!metadata) throw new Error('扫描指标未注册：' + o.metricId);
+    if (second && metadata.shape !== 'scalar') throw new Error('二维热力图需要标量指标。');
     return observationMetadata(model, metadata, o.target);
   });
   const parameters = model.parameters(project);
   const find = (b: ParameterBinding) => parameters.find(p => sameBinding(p.binding, b));
-  let effective: ParameterBinding | undefined;
-  let affected: ParameterBinding[] = [];
-  let opticalIndex = -1;
-  let unit: string;
-  if (axis.kind === 'parameter') {
-    const requested = find(axis.binding);
-    if (!requested) throw new Error('扫描参数不存在：' + JSON.stringify(axis.binding));
-    const owner = find(requested.origin);
-    if (!owner?.scannable || owner.parameter.kind !== 'numeric')
-      throw new Error('参数的实际来源未开放标量扫描：' + JSON.stringify(requested.origin));
-    effective = owner.binding;
-    unit = owner.parameter.unit;
-    affected = affectedBindings(project, effective);
-  } else {
-    const metadata = sweepExcitations[axis.id];
-    if (!metadata) throw new Error('分析激励未注册。');
-    if (axis.id === 'offsetHz' && model.id !== 'ssb-phase') throw new Error('频偏扫描需要 SSB 相噪模型。');
-    unit = metadata.unit;
-    if (axis.id === 'opticalPowerDbm') {
-      const matches = (analysis.excitation?.opticalSources ?? []).flatMap((s, i) =>
-        s.endpoint.portId === axis.endpoint.portId && samePath(s.endpoint.instancePath, axis.endpoint.instancePath)
-          && s.channelId === axis.channelId ? [i] : []);
-      if (matches.length !== 1) throw new Error('光功率扫描需要按端口和通道唯一定位已配置的光源。');
-      opticalIndex = matches[0];
-      const problem = opticalSourceProblem(resolveHierarchy(project), axis);
-      if (problem) throw new Error(problem.reason);
+  function resolveAxis(axis: SweepAxis) {
+    let effective: ParameterBinding | undefined;
+    let affected: ParameterBinding[] = [];
+    let opticalIndex = -1;
+    let emitterBinding: ParameterBinding | undefined;
+    let unit: string;
+    if (axis.kind === 'parameter') {
+      const requested = find(axis.binding);
+      if (!requested) throw new Error('扫描参数不存在：' + JSON.stringify(axis.binding));
+      const owner = find(requested.origin);
+      if (!owner?.scannable || owner.parameter.kind !== 'numeric')
+        throw new Error('参数的实际来源未开放标量扫描：' + JSON.stringify(requested.origin));
+      effective = owner.binding;
+      unit = owner.parameter.unit;
+      affected = affectedBindings(project, effective);
+    } else {
+      const metadata = sweepExcitations[axis.id];
+      if (!metadata) throw new Error('分析激励未注册。');
+      if (axis.id === 'offsetHz' && model!.id !== 'ssb-phase') throw new Error('频偏扫描需要 SSB 相噪模型。');
+      unit = metadata.unit;
+      if (axis.id === 'opticalPowerDbm') {
+        const matches = (analysis.excitation?.opticalSources ?? []).flatMap((s, i) =>
+          s.endpoint.portId === axis.endpoint.portId && samePath(s.endpoint.instancePath, axis.endpoint.instancePath)
+            && s.channelId === axis.channelId ? [i] : []);
+        if (matches.length !== 1) throw new Error('光功率扫描需要按端口和通道唯一定位已配置的光源。');
+        opticalIndex = matches[0];
+        const hierarchy = resolveHierarchy(project);
+        const emitter = hierarchy.resolveInstance(axis.endpoint.instancePath)?.definition.ports
+          .find(p => p.id === axis.endpoint.portId)?.opticalEmitter?.powerDbm;
+        if (emitter?.kind === 'parameter')
+          emitterBinding = { instancePath: axis.endpoint.instancePath, parameterId: emitter.parameterId };
+        const problem = opticalSourceProblem(hierarchy, axis);
+        if (problem) throw new Error(problem.reason);
+      }
     }
+    return { axis, unit, effective, affected, opticalIndex, emitterBinding };
   }
-  const scanParameters = analysis.scanParameters?.map(b => axis.kind === 'parameter' && sameBinding(b, axis.binding) ? effective! : b);
+  const horizontal = resolveAxis(axis);
+  const vertical = second && resolveAxis(second.axis);
+  const dimensions = vertical ? [horizontal, vertical] : [horizontal];
+  if (vertical) {
+    const sameSource = horizontal.effective && vertical.effective
+      ? horizontal.affected.some(b => sameBinding(b, vertical.effective!))
+        || vertical.affected.some(b => sameBinding(b, horizontal.effective!))
+      : axis.kind === 'excitation' && vertical.axis.kind === 'excitation'
+        && axis.id === vertical.axis.id && horizontal.opticalIndex === vertical.opticalIndex;
+    const shadowsEmitter = (a: typeof horizontal, b: typeof horizontal) =>
+      b.emitterBinding && a.affected.some(ref => sameBinding(ref, b.emitterBinding!));
+    if (sameSource || shadowsEmitter(horizontal, vertical) || shadowsEmitter(vertical, horizontal)) throw new Error('X 与 Y 的实际控制来源冲突：' + JSON.stringify(horizontal.effective ?? axis)
+      + ' / ' + JSON.stringify(vertical.effective ?? vertical.axis));
+  }
+  const scanParameters = analysis.scanParameters?.map(binding => {
+    const match = dimensions.find(d => d.axis.kind === 'parameter' && sameBinding(d.axis.binding, binding));
+    return match?.effective ?? binding;
+  });
   for (const binding of scanParameters ?? [])
     if (!find(binding)?.scannable) throw new Error('扫描配置含无法直接控制的参数：' + JSON.stringify(binding));
   const config = { ...analysis, scanParameters };
-  function evaluate(x: number): SweepPoint {
+  function evaluate(x: number, y?: number): SweepPoint {
     let pointConfig = config;
-    if (axis.kind === 'excitation') {
-      if (axis.id === 'frequencyGHz') pointConfig = { ...config, frequencyGHz: x };
-      else if (axis.id === 'offsetHz') pointConfig = { ...config, offsetHz: x };
-      else if (axis.id === 'inputPowerDbm') pointConfig = { ...config, excitation: { ...config.excitation, inputPowerDbm: x } };
-      else pointConfig = { ...config, excitation: { ...config.excitation,
-        opticalSources: config.excitation!.opticalSources!.map((s, i) => i === opticalIndex ? { ...s, powerDbm: x } : s) } };
+    const overrides: PointOverride[] = [];
+    for (const [index, dimension] of dimensions.entries()) {
+      const value = index === 0 ? x : y!;
+      const { axis, effective, opticalIndex } = dimension;
+      if (effective) overrides.push({ binding: effective, value: { kind: 'fixed', value } });
+      else if (axis.kind === 'excitation') {
+        if (axis.id === 'frequencyGHz') pointConfig = { ...pointConfig, frequencyGHz: value };
+        else if (axis.id === 'offsetHz') pointConfig = { ...pointConfig, offsetHz: value };
+        else if (axis.id === 'inputPowerDbm') pointConfig = { ...pointConfig, excitation: { ...pointConfig.excitation, inputPowerDbm: value } };
+        else pointConfig = { ...pointConfig, excitation: { ...pointConfig.excitation,
+          opticalSources: pointConfig.excitation!.opticalSources!.map((s, i) => i === opticalIndex ? { ...s, powerDbm: value } : s) } };
+      }
     }
-    const point = solveAnalysisPoint(project, pointConfig, effective ? [{ binding: effective, value: { kind: 'fixed', value: x } }] : []);
-    // A rejected point overlay prevents every observation at this x, but leaves subsequent samples independent.
+    const point = solveAnalysisPoint(project, pointConfig, overrides);
     if (!point.results.length && point.diagnostics.length) {
       const { status, reason } = point.diagnostics[0];
       point.results = analysis.observations.map((observation, i) => ({ observation, result: simulationFailure(metrics[i], status, reason) }));
     }
-    return { x, ...point };
+    return { x, ...(y !== undefined && { y }), ...point };
   }
-  return { control: freezeData({ unit, effective, affected }), evaluate };
+  return { control: freezeData(horizontal), secondControl: vertical && freezeData(vertical), evaluate };
 }
 
 /** This adapter only reads immutable project snapshots. Selection changes do not invalidate a task. */
@@ -119,12 +165,14 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
   });
   function start(definition: SweepDefinition, onProgress?: (progress: Progress) => void) {
     if (disposed) throw new Error('扫描会话已结束。');
-    const xs = sweepValues(definition.sampling);
+    const grid = freezeData(sweepGrid(definition));
+    const { xs, ys, total } = grid;
+    if (ys && definition.analysis.observations.length !== 1) throw new Error('二维扫描须选择一个标量指标。');
     if (!definition.analysis.observations.length) throw new Error('请至少选择一个扫描指标。');
-    if (xs.length * definition.analysis.observations.length > maxSweepReadings)
+    if (total * definition.analysis.observations.length > maxSweepReadings)
       throw new Error(`采样点数与指标数的乘积最多为 ${maxSweepReadings}。`);
     const input = freezeData({ project: analysisInputs(project), definition: structuredClone(definition), revision });
-    const { control, evaluate } = prepareSweep(input.project, input.definition);
+    const { control, secondControl, evaluate } = prepareSweep(input.project, input.definition);
     invalidate?.();
     const taskId = ++serial;
     const points: SweepPoint[] = [];
@@ -134,13 +182,14 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
     async function run() {
       try {
         let i = 0;
-        while (i < xs.length && status === 'running') {
+        while (i < total && status === 'running') {
           // Yield to host input between bounded time slices, including before the first solve.
           await new Promise<void>(resolve => setTimeout(resolve, 0));
           const started = performance.now();
-          while (i < xs.length && status === 'running') {
-            points.push(evaluate(xs[i++]));
-            onProgress?.({ taskId, completed: i, total: xs.length });
+          while (i < total && status === 'running') {
+            points.push(evaluate(xs[i % xs.length], ys?.[Math.floor(i / xs.length)]));
+            i++;
+            onProgress?.({ taskId, completed: i, total });
             if (performance.now() - started >= 10) break;
           }
         }
@@ -152,7 +201,7 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
         }
       }
     }
-    const task = { taskId, input, control, total: xs.length, done: run(),
+    const task = { taskId, input, control, secondControl, grid, total, done: run(),
       get status(): SweepStatus { return status; }, get points(): readonly SweepPoint[] { return points; },
       get failure() { return failure; }, cancel() { if (status === 'running') status = 'cancelled'; } };
     current = task;

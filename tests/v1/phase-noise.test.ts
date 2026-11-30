@@ -68,6 +68,11 @@ test('stage white PM uses the actual loaded stage input on a swept and reopened 
   }
   const frequency=runner.start({analysis:c,axis:{kind:'excitation',id:'offsetHz'},sampling:{mode:'list',values:[10,1000,50000]}});
   await frequency.done;assert.deepEqual(frequency.points.map(p=>value(p.results[0].result)),Array(3).fill(value(power.points[1].results[0].result)));
+  const grid = runner.start({ analysis:{...c,observations:c.observations.slice(0,1)}, axis:{kind:'excitation',id:'inputPowerDbm'},
+    sampling:{mode:'list',values:[-6,3]}, second:{axis:{kind:'excitation',id:'offsetHz'},sampling:{mode:'list',values:[100,10000]}} });
+  await grid.done;
+  assert.deepEqual(grid.points.map(p=>[p.x,p.y]),[[-6,100],[3,100],[-6,10000],[3,10000]]);
+  for (const p of grid.points) near(value(p.results[0].result), -151.999242509 - 12 - p.x);
   runner.dispose();
 });
 

@@ -45,6 +45,12 @@ RF 有符号频率恰好半格时远离零取整，保持正负共轭对称。�
 
 复数和 Fourier 原语在无效输入上抛出 `SpectrumError`，调用方可用 `spectrumResult` 将其转成可序列化状态。物理信号入口直接返回状态。空谱表示有效零信号，缺少信号为 `missing`。数据与运算入口见 [离散 Fourier 内核](../../src/engine/v1/discrete-fourier.ts)、[物理信号](../../src/engine/v1/signal-spectrum.ts)和[边带截断](../../src/engine/v1/spectrum-limits.ts)。
 
+## 器件级频谱任务
+
+工作台以 `store.spectrum.run({sources, observations})` 提交当前工程快照。激励和观察以完整实例路径及端口 ID 定位。激励可以接根模块输入，也可以接仅有模拟输出端口的显式源器件。多个观察点可以读取同一信号。当前任务、进度和诊断通过 `store.spectrum.getSnapshot()` 读取，任务结束时 Promise 返回结果。工程编辑和替换使旧结果失效，`store.spectrum.cancel()` 终止当前 Worker。
+
+模型在[频谱器件目录](../../src/engine/v1/spectrum-device.ts)中声明输入、输出、可选输入的理想零值及模型版本。全部输入就绪后，调度器将输入和实际实例的有效参数一起传给模型，一次接收该器件的全部输出。封装内部的解析反馈由器件求解，外部反馈环定位到环上实例的输入及上游端口。静态目录随 Worker 一起打包，变更模型时同步更新目录版本。当前内置模型为显式输出激励源，基础物理器件按后续 Issue 接入。
+
 ## 单边带相噪和 NF 白 PM 估计
 
 Figure 的 SSB 相位噪声模型将 RF 载频（GHz）与频偏 Δf（Hz）分别保存。输入源和器件的实测点以 dBc/Hz 表示，在对数频偏轴上对 dBc/Hz 做线性插值。单点只覆盖该频偏。器件曲线是加载输入至输出的残余相噪。实测整链输出总相噪单独使用。

@@ -39,6 +39,7 @@ export async function exportFigure(svg: SVGSVGElement, name: string, kind: 'PNG'
     download(source, name + '.svg');
     return;
   }
+  const conditions = copy.querySelector('metadata')!.textContent!;
   const image = new Image(),
     url = URL.createObjectURL(source);
   try {
@@ -53,7 +54,7 @@ export async function exportFigure(svg: SVGSVGElement, name: string, kind: 'PNG'
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG 导出失败。'))), 'image/png')
     );
-    download(await pngWithConditions(blob, svg.querySelector('metadata')!.textContent!), name + '.png');
+    download(await pngWithConditions(blob, conditions), name + '.png');
   } finally {
     URL.revokeObjectURL(url);
   }
