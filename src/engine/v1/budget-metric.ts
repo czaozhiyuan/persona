@@ -18,7 +18,7 @@ export function budgetValue<Unit extends SimulationUnit>(unit: Unit, value: numb
 }
 
 /** Exact linear zero expressed in logarithmic units. */
-export function logZero<Unit extends 'dB' | 'dBm'>(unit: Unit): BudgetMetric<Unit> {
+export function logZero<Unit extends 'dB' | 'dBm' | 'dBc/Hz'>(unit: Unit): BudgetMetric<Unit> {
   return { unit, availability: 'available', value: -Infinity };
 }
 

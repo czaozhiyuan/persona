@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { csvFor, formatNumber, plottedY, resultText, seriesFor, snapshotInfo, valueAt } from './figure-data';
 import type { FigureRun, FigureSeries } from './figure-data';
 import { exportFigure } from './figure-export';
+import { PhaseDetails } from './phase-settings';
 
 const colors = ['#2167a3', '#ac4f21', '#26816d', '#93488b', '#606e26', '#8a5835'];
 const left = 100,
@@ -355,6 +356,7 @@ export function FigurePlot({
               .map(({ result }, i) => selected.names[i] + ' ' + resultText(result) + ' ' + result.unit)
               .join(' · ')}
           </p>
+          <PhaseDetails terms={active.results[0]?.result.phaseContributions}/>
           <details>
             <summary>数值表（{selected.task.points.length} 点）</summary>
             <table>

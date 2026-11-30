@@ -167,6 +167,7 @@ export function plottedY(r: SimulationResult, floor: number) {
   return r.status === 'log-zero' ? floor : r.status === 'ok' ? r.value : undefined;
 }
 export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stale: boolean; retained: readonly FigureRun[] }) {
+  const includePhase = series.some(s => s.run.capture.analysis.modelId === 'ssb-phase');
   const rows: string[] = [];
   const line = (items: unknown[]) =>
     rows.push(items.map((v) => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(','));
@@ -191,6 +192,7 @@ export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stal
     'method',
     'conditions',
     'baseline_parameters',
+    ...(includePhase ? ['ssb_contributions_dBc_per_Hz'] : []),
   ]);
   for (const s of series) {
     const info = snapshotInfo(s.run),
@@ -218,6 +220,7 @@ export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stal
         r.method,
         conditions,
         i === 0 && s === series.find((first) => first.run === s.run) ? JSON.stringify(info.parameters) : '',
+        ...(includePhase ? [r.phaseContributions ? JSON.stringify(r.phaseContributions) : ''] : []),
       ]);
     });
   }
