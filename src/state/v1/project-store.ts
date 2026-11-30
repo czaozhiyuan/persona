@@ -2,6 +2,7 @@ import { freezeData } from '../../model/v1/freeze-data';
 import { resolveHierarchy } from '../../engine/v1/hierarchy';
 import type { InstancePath, Project } from '../../model/v1/types';
 import { projectErrorMessage, validateProjectSnapshot } from '../../storage/v1/project-json';
+import { createSpectrumJobs, type SpectrumWorkerFactory } from './spectrum-jobs';
 
 type View = 'topology' | 'physical';
 
@@ -38,7 +39,7 @@ function samePath(a: InstancePath, b: InstancePath): boolean {
 
 const initialSelection: Selection = freezeData({ view: 'topology', modulePath: [] });
 
-export function createProjectStore(initialProject: Project) {
+export function createProjectStore(initialProject: Project, makeSpectrumWorker?: SpectrumWorkerFactory) {
   const undoStack: Project[] = [];
   const redoStack: Project[] = [];
   const listeners = new Set<Listener>();
@@ -46,9 +47,11 @@ export function createProjectStore(initialProject: Project) {
     project: prepareProject(initialProject), selection: initialSelection, canUndo: false, canRedo: false,
   });
   let hierarchy = resolveHierarchy(snapshot.project);
+  const spectrum = createSpectrumJobs(() => snapshot.project, makeSpectrumWorker);
   let latestCommit: Project | undefined;
 
   function publish(project: Project, selection: Selection) {
+    if (snapshot.project !== project) spectrum.invalidate();
     snapshot = Object.freeze({
       project, selection: freezeData(selection), canUndo: undoStack.length > 0, canRedo: redoStack.length > 0,
     });
@@ -154,6 +157,7 @@ export function createProjectStore(initialProject: Project) {
   }
 
   return {
+    spectrum,
     getSnapshot: () => snapshot,
     subscribe(listener: Listener) {
       listeners.add(listener);
