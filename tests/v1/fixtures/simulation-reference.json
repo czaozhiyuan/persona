@@ -357,6 +357,28 @@
       "notes": "An absolute density has a 1 mW reference; relative density uses carrier power. Integration multiplies flat density by bandwidth."
     },
     {
+      "id": "coherent-fourier",
+      "classification": "physical-reference",
+      "source": "#294 Fourier convention; direct evaluation of |A1+A2|² and loaded mean-square voltage",
+      "domain": "Same polarization and declared phase at one optical plane; one real RF tone across a resistive load.",
+      "receiver": "not-applicable",
+      "constants": "SI",
+      "inputs": {
+        "opticalPower": { "value": 0.001, "unit": "W" },
+        "carrier": { "value": 193000000000000, "unit": "Hz" },
+        "peak": { "value": 1, "unit": "Vpk" },
+        "resistance": { "value": 50, "unit": "ohm" },
+        "tone": { "value": 1000000000, "unit": "Hz" }
+      },
+      "expected": {
+        "single": { "value": 0.001, "unit": "W", "tolerance": "relative-linear" },
+        "inPhase": { "value": 0.004, "unit": "W", "tolerance": "relative-linear" },
+        "opposed": { "value": 0, "unit": "W", "tolerance": "absolute-zero" },
+        "rfDbm": { "value": 10, "unit": "dBm", "tolerance": "absolute-dB" }
+      },
+      "notes": "Unweighted field addition tests coherent arithmetic; it is not a passive coupler scattering matrix."
+    },
+    {
       "id": "zero-field",
       "classification": "physical-reference",
       "source": "#284 physical conventions; independent closed-form SI reference",
