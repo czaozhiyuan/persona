@@ -33,6 +33,8 @@ const gain = metric('gain', 'Gain', 'dB', 'RF 小信号', 'RF', { plane: '加载
 const rfPower = metric('rf-output-power', 'RF 输出功率', 'dBm', 'RF 单音', 'RF', { plane: '加载输出', impedanceOhm: 50, powerBasis: 'per-tone' });
 const opticalPower = metric('optical-power', '光功率', 'dBm', '标准光通道', 'OPTICAL', { plane: '光端口' });
 const current = metric('pd-current', 'PD 平均电流', 'A', '光电探测', 'OPTICAL', { plane: '探测器光输入' });
+const slope = metric('modulation-slope', '光功率调制斜率', 'W/V', '加载电压小信号导数', 'OPTICAL', { plane: '调制器光输出' });
+const depth = metric('modulation-depth', '调制深度', 'ratio', '基波光功率峰值与平均值之比', 'OPTICAL', { plane: '调制器光输出' });
 const absent = (reason: string): Evaluation => ({ failure: 'missing', reason });
 const unsupported = (reason: string): Evaluation => ({ failure: 'unsupported', reason });
 const same = (a: EndpointRef, b: EndpointRef) => a.portId === b.portId && JSON.stringify(a.instancePath) === JSON.stringify(b.instancePath);
@@ -52,7 +54,7 @@ function prepareLink(project: Project, excitation: AnalysisExcitation, { frequen
     if (frequencyGHz === undefined) return absent('缺少分析频率。');
     if (!Number.isFinite(frequencyGHz)) return { failure: 'numerical-failure', reason: '频率不是有限数值。' };
     if (!isRfFrequency(frequencyGHz)) return { failure: 'outside-domain', reason: '已有预算适用于 0–67 GHz。' };
-    if (excitation.inputPowerDbm === undefined && (metricId === gain.id || metricId === rfPower.id || !excitation.opticalSources?.length))
+    if (excitation.inputPowerDbm === undefined && (metricId === gain.id || metricId === rfPower.id || metricId === depth.id || !excitation.opticalSources?.length))
       return absent('请显式提供激励。');
     let point = cache.get(link.id);
     if (!point) {
@@ -68,6 +70,13 @@ function prepareLink(project: Project, excitation: AnalysisExcitation, { frequen
     if (point.kind !== 'conversion') return unsupported('所选链路没有光电转换段。');
     const endpoint = target.endpoint;
     if (!endpoint) return absent('请选择要观测的光端口。');
+    if (metricId === slope.id || metricId === depth.id) {
+      const segment = point.segments.find(s => same(s.eoOutput, endpoint));
+      if (segment) return metricId === slope.id ? segment.transmitter.slope : segment.modulationDepth;
+      if (point.partialDml && same(point.partialDml.output, endpoint))
+        return metricId === slope.id ? point.partialDml.emission.slope : point.partialDml.emission.modulationDepth;
+      return unsupported('请选择此链路的调制器光输出。');
+    }
     const spans = [...point.segments, ...(point.continuousWave ? [point.continuousWave] : [])];
     if (metricId === current.id) {
       const detector = spans.find(s => same(s.pdInput, endpoint));
@@ -87,7 +96,7 @@ export const analysisModels: readonly AnalysisModel[] = [{
   id: 'link-budget', version: '1', capabilities: ['rf-link', 'eo-oe-link'],
   ports: [{ role: 'input', type: 'RF', description: '链路单音激励' }, { role: 'output', type: 'RF', description: '加载输出' },
     { role: 'input', type: 'OPTICAL', description: '可观测的光输入和探测器' }],
-  parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current], prepare: prepareLink,
+  parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth], prepare: prepareLink,
 }, {
   id: 'optical-port', version: '1', capabilities: ['optical-path'],
   ports: [{ role: 'input', type: 'OPTICAL', description: '指定光源' }, { role: 'output', type: 'OPTICAL', description: '观测光端口' }],

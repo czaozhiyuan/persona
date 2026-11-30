@@ -188,8 +188,8 @@ test('each MZM loss is applied once and changing one transmitter insertion loss 
   const loss = (result: ReturnType<typeof splitLossBudget>) => result.stages
     .find(step => step.endpoint.portId === 'OUT' && step.endpoint.instancePath.at(-1) === 'mzm')?.incoming?.opticalLoss;
   const db = (value: number) => ({ unit: 'dB', availability: 'available', value });
-  assert.deepEqual(loss(before), { intrinsicLossDb: db(2), quadratureLossDb: db(q) });
-  assert.deepEqual(loss(a), { intrinsicLossDb: db(0), quadratureLossDb: db(q) });
+  assert.deepEqual(loss(before), { intrinsicLossDb: db(2), biasTransmissionDb: db(-q) });
+  assert.deepEqual(loss(a), { intrinsicLossDb: db(0), biasTransmissionDb: db(-q) });
   assert.deepEqual(loss(b), loss(before));
   assert.deepEqual([before, a, b].map(result => result.powerDbm), [-2-q, -q, -2-q].map(value =>
     ({ unit: 'dBm', availability: 'available', value })));

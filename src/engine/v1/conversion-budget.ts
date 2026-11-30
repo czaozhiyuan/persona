@@ -1,7 +1,9 @@
 import { createPathNames } from './path-names';
 import type { OpticalChannelId } from '../../model/v1/channels';
 import { loadedResponse } from './receiver-response';
-import { dmlEmission, dmlReception } from './dml-response';
+import { dmlEmission, dmlReception, loadedOpticalGain } from './dml-response';
+import { dmlWorkingPoint, mzmBias, mzmResponse } from './modulator-working-point';
+import type { DmlMode } from '../../model/v1/device';
 import type { NamedLink } from '../../model/v1/topology';
 import type { EndpointRef, Project } from '../../model/v1/types';
 import { addGain, budgetValue, checkInputRating, logZero, unavailable } from './budget-metric';
@@ -24,7 +26,8 @@ type ConversionSegment = {
   oeEdgeIndex: number;
   pdInput: EndpointRef;
   channelId?: OpticalChannelId;
-  transmitter: { kind: 'mzm'; vPi: BudgetMetric<'V'> } | ({ kind: 'dml'; receivedPeak: BudgetMetric<'W'>;
+  eoOutput: EndpointRef;
+  transmitter: { kind: 'mzm'; vPi: BudgetMetric<'V'>; slope: BudgetMetric<'W/V'>; bias: BudgetMetric<'deg'> } | ({ kind: 'dml'; mode?: DmlMode; receivedPeak: BudgetMetric<'W'>;
     loadedResponse: BudgetMetric<'V/W'> } & ReturnType<typeof dmlEmission>);
   responsivity: BudgetMetric<'A/W'>;
   modulationDepth: BudgetMetric<'ratio'>;
@@ -199,39 +202,41 @@ export function createConversionPathBudget(graph: SignalGraph) {
         let gain: BudgetMetric<'dB'>;
         let modulationDepth: BudgetMetric<'ratio'>;
         let missingAt = pdInput;
+        let largeDrive = false;
         if (source.transfer.kind === 'dml') {
-          const slope = resolveEmpiricalValue('W/V', source.transfer.modulationSlope, query, modulator);
-          const mean = optical?.stages[0].powerDbm ?? resolveEmpiricalValue('dBm', edge.to.definition.opticalEmitter?.powerDbm, {}, modulator);
+          const { slope, mode, mean: derivedMean } = dmlWorkingPoint(source.transfer, modulator, query);
+          const mean = optical?.stages[0]?.powerDbm ?? derivedMean ?? resolveEmpiricalValue('dBm', edge.to.definition.opticalEmitter?.powerDbm, query, modulator);
           const emission = dmlEmission(slope, powerDbm, mean);
           const received = dmlReception(emission, optical?.gainDb ?? unavailable('dB', problem!.reason), conversion);
-          transmitter = { kind: 'dml', ...emission, receivedPeak: received.receivedPeak, loadedResponse: conversion };
+          transmitter = { kind: 'dml', mode, ...emission, receivedPeak: received.receivedPeak, loadedResponse: conversion };
           modulationDepth = emission.modulationDepth;
           gain = received.gain;
           if (slope.availability === 'unavailable') missingAt = eoInput;
         } else {
           const vPi = resolveEmpiricalValue('V', source.transfer.vPi, query, modulator);
-          transmitter = { kind: 'mzm', vPi };
-          modulationDepth = vPi.availability === 'unavailable' ? unavailable('ratio', `RF Vπ：${vPi.reason}`, vPi.failure)
-            : powerDbm.availability === 'unavailable' ? unavailable('ratio', powerDbm.reason, powerDbm.failure)
-            : budgetValue('ratio', Math.PI * Math.sqrt(100 * 10 ** ((powerDbm.value - 30) / 10)) / vPi.value);
-          gain = vPi.availability === 'unavailable' ? unavailable('dB', `${showPath(eoInput.instancePath)} RF Vπ：${vPi.reason}`, vPi.failure)
-            : conversion.availability === 'unavailable' ? unavailable('dB', `${showPath(pdInput.instancePath)} 光电转换：${conversion.reason}`, conversion.failure)
-            : pdPowerDbm.availability === 'unavailable' ? unavailable('dB', pdPowerDbm.reason, pdPowerDbm.failure)
-            : conversion.value === 0 || pdPowerDbm.value === -Infinity ? logZero('dB')
-            : budgetValue('dB', 2 * (pdPowerDbm.value - 30) + 20 * Math.log10(Math.PI * Math.abs(conversion.value) / vPi.value));
-          if (vPi.availability === 'unavailable') missingAt = eoInput;
+          const phase = mzmBias(source.transfer, modulator);
+          const missingPower = unavailable('dBm', problem?.reason ?? '缺少调制器供光。');
+          const response = mzmResponse(phase, vPi, loadedVoltages(powerDbm).vpk, optical?.mzm?.maxOutputPowerDbm ?? missingPower);
+          transmitter = { kind: 'mzm', vPi, bias: phase.bias, slope: response.slope };
+          modulationDepth = response.modulationDepth;
+          largeDrive = response.largeDrive;
+          gain = loadedOpticalGain(response.slope, optical?.mzm?.downstreamGainDb ?? unavailable('dB', problem?.reason ?? '缺少调制器供光。'), conversion);
+          if (vPi.availability === 'unavailable' || vPi.value <= 0 || phase.bias.availability === 'unavailable') missingAt = eoInput;
           else if (conversion.availability === 'available' && pdPowerDbm.availability === 'unavailable') {
             missingAt = optical?.stages.find(stage => stage.powerDbm.availability === 'unavailable')?.endpoint ?? pdInput;
           }
         }
-        if (gain.availability === 'unavailable') diagnostics.push({ code: 'missing_gain',
-          endpoint: missingAt, reason: gain.reason });
+        if (gain.availability === 'unavailable') {
+          const reason = `${showPath(missingAt.instancePath)} · ${gain.reason}`;
+          gain = unavailable('dB', reason, gain.failure);
+          diagnostics.push({ code: 'missing_gain', endpoint: missingAt, reason });
+        }
         const inputRating = checkInputRating(eoInput, edge.from.definition.inputRating, powerDbm);
         gainDb = addGain(gainDb, gain);
         powerDbm = addGain(powerDbm, gain);
-        segments.push({ eoEdgeIndex: i, oeEdgeIndex: oeIndex, pdInput, channelId, optical, pdPowerDbm, inputRating,
+        segments.push({ eoEdgeIndex: i, oeEdgeIndex: oeIndex, eoOutput: edge.to.ref, pdInput, channelId, optical, pdPowerDbm, inputRating,
           transmitter, responsivity: rho, gainDb: gain, rfOutputDbm: powerDbm, modulationDepth, averageCurrent,
-          extrapolated: beyondSmallSignal(modulationDepth) });
+          extrapolated: largeDrive || beyondSmallSignal(modulationDepth) });
         i = oeIndex;
       } else if (source.transfer.kind === 'rf') {
         const instance = instances.get(JSON.stringify(edge.from.ref.instancePath));
@@ -245,8 +250,8 @@ export function createConversionPathBudget(graph: SignalGraph) {
       } else if (source.transfer.kind === 'dml') {
         const { optical } = opticalSegment(trace, i, trace.edges.length, opticalSources);
         const instance = instances.get(JSON.stringify(edge.from.ref.instancePath));
-        const slope = resolveEmpiricalValue('W/V', source.transfer.modulationSlope, { frequencyGHz }, instance);
-        const mean = optical?.stages[0].powerDbm ?? resolveEmpiricalValue('dBm', edge.to.definition.opticalEmitter?.powerDbm, {}, instance);
+        const { slope, mean: derivedMean } = dmlWorkingPoint(source.transfer, instance, { frequencyGHz });
+        const mean = optical?.stages[0]?.powerDbm ?? derivedMean ?? resolveEmpiricalValue('dBm', edge.to.definition.opticalEmitter?.powerDbm, {}, instance);
         const emission = dmlEmission(slope, powerDbm, mean);
         partialDml = { output: edge.to.ref, optical, emission, extrapolated: beyondSmallSignal(emission.modulationDepth) };
         break;

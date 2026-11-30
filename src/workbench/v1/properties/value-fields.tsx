@@ -30,6 +30,9 @@ export function channelList(data: FormData, name: string) {
 }
 
 export function enumLabel(value: string): string {
+  if (value === 'measured') return '实测 P0 和 K';
+  if (value === 'current') return '电流工作点 · 指定驱动跨导';
+  if (value === 'direct50') return '电流工作点 · 加载 50 Ω 直接驱动';
   if (value === 'external50') return '光电流直接驱动外部 50 Ω';
   if (value === 'parallel50') return '内部并联 50 Ω，外接 50 Ω';
   if (value === 'active50') return '有源接收机（外接 50 Ω）';

@@ -1,4 +1,4 @@
-import { receiverModes } from '../../model/v1/device';
+import { dmlModes, receiverModes } from '../../model/v1/device';
 import { componentIconKeys } from '../../model/v1/types';
 import type { Project } from '../../model/v1/types';
 
@@ -110,7 +110,7 @@ const parameterValue: Check = (value, path) => {
 };
 const parameter = byKind({
   numeric: shape({
-    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'A/W', 'V/W', 'W/V', 'ohm', 'ratio', '%'),
+    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'A/W', 'V/W', 'W/V', 'W/A', 'A/V', 'deg', 'ohm', 'ratio', '%'),
     valueKind: oneOf('fixed', 'rfCurve', 'channelTable', 'rfValue', 'opticalValue'),
   }, { overridable: boolean, range: shape({}, limits), defaultValue: empirical }),
   enum: shape({ ...identity, kind: oneOf('enum'), options: list(text) }, { overridable: boolean, defaultValue: text }),
@@ -132,9 +132,11 @@ const transfer = byKind({
   splitter: shape({ ...portPair, kind: oneOf('splitter'), secondPortId: text }, { firstPercent: dcQuantity, excessLossDb: dcQuantity }),
   digitalTx: shape({ ...portPair, kind: oneOf('digitalTx') }, { channelIds: channels }),
   digitalRx: shape({ ...portPair, kind: oneOf('digitalRx') }, { channelIds: channels, sensitivityDbm: opticalQuantity, overloadDbm: opticalQuantity }),
-  dml: shape({ ...portPair, kind: oneOf('dml') }, { channelIds: channels, modulationSlope: rfQuantity }),
+  dml: shape({ ...portPair, kind: oneOf('dml') }, { channelIds: channels, modulationSlope: rfQuantity,
+    mode: (value, path) => typeof value === 'string' ? oneOf(...dmlModes)(value, path) : parameterRef(value, path),
+    biasCurrent: dcQuantity, thresholdCurrent: dcQuantity, slopeEfficiency: dcQuantity, currentDrive: rfQuantity }),
   eo: shape({ ...portPair, kind: oneOf('eo') }, {
-    channelIds: channels, supplyPortId: text, insertionLossDb: opticalQuantity, vPi: rfQuantity,
+    channelIds: channels, supplyPortId: text, insertionLossDb: opticalQuantity, vPi: rfQuantity, biasDeg: dcQuantity,
   }),
   oe: shape({ ...portPair, kind: oneOf('oe') }, {
     channelIds: channels, responsivity: opticalQuantity, responseDb: rfQuantity, loadedGain: rfQuantity,

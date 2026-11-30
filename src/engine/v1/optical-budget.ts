@@ -10,6 +10,7 @@ import { supportsDirection } from '../../model/v1/types';
 import { addGain, budgetValue, checkInputRating, logZero, unavailable } from './budget-metric';
 import type { BudgetMetric, InputRatingCheck } from './budget-metric';
 import { resolveEmpiricalValue } from './empirical-value';
+import { mzmBias, dmlWorkingPoint } from './modulator-working-point';
 import { cochannelConflict, createOpticalOrigins } from './optical-origins';
 import { chooseRouteChannel, intersectCarrier, searchSignalPath } from './path-search';
 import type { SearchResult, SignalPath } from './path-search';
@@ -35,7 +36,7 @@ type OpticalStage = {
   incoming?: {
     edge: SignalEdge;
     gainDb: BudgetMetric<'dB'>;
-    opticalLoss?: { intrinsicLossDb: BudgetMetric<'dB'>; quadratureLossDb: BudgetMetric<'dB'> };
+    opticalLoss?: { intrinsicLossDb: BudgetMetric<'dB'>; biasTransmissionDb: BudgetMetric<'dB'> };
   };
   rating?: InputRatingCheck;
 };
@@ -54,6 +55,7 @@ export type OpticalBudget = {
   gainDb: BudgetMetric<'dB'>;
   pathIssue?: PathIssue;
   averageCurrent?: BudgetMetric<'A'>;
+  mzm?: { maxOutputPowerDbm: BudgetMetric<'dBm'>; downstreamGainDb: BudgetMetric<'dB'> };
   digitalReceiver?: { sensitivity: BudgetMetric<'dBm'>; margin: BudgetMetric<'dB'>; overload: BudgetMetric<'dBm'>;
     aboveLimit?: boolean };
 };
@@ -112,7 +114,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
       : gainDb.availability === 'available' || stages.some(item => item.powerDbm.availability === 'available'
         || item.incoming?.gainDb.availability === 'available'
         || item.incoming?.opticalLoss?.intrinsicLossDb.availability === 'available'
-        || item.incoming?.opticalLoss?.quadratureLossDb.availability === 'available') ? 'partial' : 'error';
+        || item.incoming?.opticalLoss?.biasTransmissionDb.availability === 'available') ? 'partial' : 'error';
     const last = stages.at(-1);
     let averageCurrent: BudgetMetric<'A'> | undefined;
     let digitalReceiver: OpticalBudget['digitalReceiver'];
@@ -183,11 +185,11 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
     const instance = instanceAt(edge.from.ref);
     if (source.kind === 'transfer' && source.transfer.kind === 'eo') {
       const intrinsic = resolveEmpiricalValue('dB', source.transfer.insertionLossDb, query, instance);
-      const quadrature = 10 * Math.log10(2);
-      const opticalLoss = { intrinsicLossDb: intrinsic, quadratureLossDb: budgetValue('dB', quadrature) };
+      const { transmission } = mzmBias(source.transfer, instance);
+      const opticalLoss = { intrinsicLossDb: intrinsic, biasTransmissionDb: transmission };
       const gain = intrinsic.availability === 'unavailable'
         ? unavailable('dB', `${showPath(edge.from.ref.instancePath)} 最大透过插损：${intrinsic.reason}`, intrinsic.failure)
-        : budgetValue('dB', -intrinsic.value - quadrature);
+        : addGain(budgetValue('dB', -intrinsic.value), transmission);
       stages.push(stage(edge.to, previous.channelId, addGain(previous.powerDbm, gain), { edge, gainDb: gain, opticalLoss }));
       return addGain(gainDb, gain);
     }
@@ -255,9 +257,13 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
   }
 
   function start(port: SignalPort, source: OpticalSource, flow?: PortFlow) {
-    const power = source.powerDbm === undefined
-      ? resolveEmpiricalValue('dBm', port.definition.opticalEmitter?.powerDbm, { channelId: source.channelId }, instanceAt(port.ref))
-      : budgetValue('dBm', source.powerDbm);
+    const instance = instanceAt(port.ref);
+    const query = { channelId: source.channelId };
+    const dml = instance?.definition.kind === 'component' && instance.definition.transfers?.find(route => route.kind === 'dml' && route.toPortId === port.ref.portId);
+    const derived = dml && dml.kind === 'dml' ? dmlWorkingPoint(dml, instance, query).mean : undefined;
+    const power = derived && source.powerDbm !== undefined ? unavailable('dBm', '电流工作点已确定 P0，请移除光源功率覆盖。', 'outside-domain')
+      : derived ?? (source.powerDbm === undefined ? resolveEmpiricalValue('dBm', port.definition.opticalEmitter?.powerDbm, query, instance)
+        : budgetValue('dBm', source.powerDbm));
     return [stage(port, source.channelId, power.availability === 'available' ? power
       : unavailable('dBm', `${showPath(port.ref.instancePath)} · ${portDisplayName(port.definition)} 光源功率：${power.reason}`, power.failure), undefined, flow)];
   }
@@ -292,7 +298,12 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
   function calculateEoPath(supply: SignalPath, source: OpticalSource, eo: SignalEdge, opticalEdges: readonly SignalEdge[], trials: readonly OpticalSource[] = []) {
     const origins = originsFor(trials);
     const { stages, gainDb } = calculateEoSupply(supply, source, eo, origins);
-    return finish(stages, propagate(stages, opticalEdges, gainDb, origins));
+    const input = stages.at(-2)!.powerDbm;
+    const loss = stages.at(-1)!.incoming?.opticalLoss?.intrinsicLossDb;
+    const maxOutputPowerDbm = loss?.availability === 'available' ? addGain(input, budgetValue('dB', -loss.value))
+      : unavailable('dBm', loss?.reason ?? '缺少最大透过插损。', loss?.failure);
+    const downstreamGainDb = propagate(stages, opticalEdges, budgetValue('dB', 0), origins);
+    return { ...finish(stages, addGain(gainDb, downstreamGainDb)), mzm: { maxOutputPowerDbm, downstreamGainDb } };
   }
 
   function calculateLocal(request: LocalOpticalRequest): OpticalBudget {

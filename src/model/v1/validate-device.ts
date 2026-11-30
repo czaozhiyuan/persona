@@ -1,5 +1,5 @@
 import { parameterValueKinds } from './parameters';
-import { receiverModes } from './device';
+import { dmlModes, receiverModes } from './device';
 import type { DcCapacity, DcValue, Transfer } from './device';
 import type { EmpiricalValue, NumericUnit, ParameterDefinition } from './parameters';
 import { isPowerPort, isSupplyOutput, supportsDirection } from './types';
@@ -147,12 +147,21 @@ export function validateDevice(
       validateQuantity(parameters, 'dB', route.insertionLossDb, kinds, `${context} 光插损`, 0);
     }
     if (route.kind === 'rf' && route.nfDb !== undefined) validateQuantity(parameters, 'dB', route.nfDb, kinds, `${context} NF`);
-    if (route.kind === 'dml' && route.modulationSlope) {
-      validateQuantity(parameters, 'W/V', route.modulationSlope, ['fixed', 'rfCurve'], `${context} K(f)`, 0);
+    if (route.kind === 'dml') {
+      if (route.modulationSlope) validateQuantity(parameters, 'W/V', route.modulationSlope, ['fixed', 'rfCurve'], `${context} K(f)`, 0);
+      if (route.slopeEfficiency) validateQuantity(parameters, 'W/A', route.slopeEfficiency, ['fixed'], `${context} S`, 0);
+      if (route.currentDrive) validateQuantity(parameters, 'A/V', route.currentDrive, ['fixed', 'rfCurve'], `${context} gIV`, 0);
+      if (route.thresholdCurrent) validateQuantity(parameters, 'A', route.thresholdCurrent, ['fixed'], `${context} Ith`, 0);
+      if (route.biasCurrent) validateQuantity(parameters, 'A', route.biasCurrent, ['fixed'], `${context} Ibias`, 0);
+      if (typeof route.mode === 'object') {
+        const mode = parameters.get(route.mode.parameterId);
+        requireValid(mode?.kind === 'enum' && mode.options.every(option => dmlModes.some(value => value === option)), `${context} DML 模式参数无效`);
+      }
     }
     if (route.kind === 'eo') {
       if (route.insertionLossDb) validateQuantity(parameters, 'dB', route.insertionLossDb, kinds, `${context} 最大透过插损`, 0);
-      if (route.vPi) validateQuantity(parameters, 'V', route.vPi, ['fixed', 'rfCurve'], `${context} RF Vπ`, Number.MIN_VALUE);
+      if (route.vPi) validateQuantity(parameters, 'V', route.vPi, ['fixed', 'rfCurve'], `${context} RF Vπ`);
+      if (route.biasDeg) validateQuantity(parameters, 'deg', route.biasDeg, ['fixed'], `${context} 偏置相位`);
     }
     if (route.kind === 'oe') {
       if (route.responsivity) validateQuantity(parameters, 'A/W', route.responsivity, kinds, context, 0);

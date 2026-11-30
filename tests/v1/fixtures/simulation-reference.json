@@ -33,6 +33,70 @@
   },
   "vectors": [
     {
+      "id": "physical-mzm-parallel",
+      "classification": "physical-reference",
+      "source": "#286 independent small-signal reference vectors; MZM cosine transfer or above-threshold laser slope",
+      "domain": "Above threshold or quadrature small-signal modulation, loaded 50 ohm RF reference planes",
+      "receiver": "parallel50",
+      "constants": "SI",
+      "inputs": {
+        "laser": { "value": 17, "unit": "dBm" },
+        "maxLoss": { "value": 5, "unit": "dB" },
+        "bias": { "value": 90, "unit": "deg" },
+        "vPi": { "value": 5, "unit": "V" },
+        "rho": { "value": 0.7, "unit": "A/W" }
+      },
+      "expected": {
+        "power": { "value": 0.007924465962, "unit": "W", "tolerance": "relative-linear" },
+        "dc": { "value": 0.005547126174, "unit": "A", "tolerance": "relative-linear" },
+        "gain": { "value": -21.196241572, "unit": "dB", "tolerance": "absolute-dB" }
+      },
+      "notes": "Maximum-transmission insertion loss. Quadrature halves the remaining light; loaded response 25*rho."
+    },
+    {
+      "id": "physical-mzm-external",
+      "classification": "physical-reference",
+      "source": "#286 independent small-signal reference vectors; MZM cosine transfer or above-threshold laser slope",
+      "domain": "Above threshold or quadrature small-signal modulation, loaded 50 ohm RF reference planes",
+      "receiver": "external50",
+      "constants": "SI",
+      "inputs": {
+        "laser": { "value": 17, "unit": "dBm" },
+        "maxLoss": { "value": 5, "unit": "dB" },
+        "bias": { "value": 90, "unit": "deg" },
+        "vPi": { "value": 5, "unit": "V" },
+        "rho": { "value": 0.7, "unit": "A/W" }
+      },
+      "expected": {
+        "power": { "value": 0.007924465962, "unit": "W", "tolerance": "relative-linear" },
+        "dc": { "value": 0.005547126174, "unit": "A", "tolerance": "relative-linear" },
+        "gain": { "value": -15.175641659, "unit": "dB", "tolerance": "absolute-dB" }
+      },
+      "notes": "External 50 ohm receiver doubles the loaded response compared with parallel50."
+    },
+    {
+      "id": "physical-dml",
+      "classification": "physical-reference",
+      "source": "#286 independent small-signal reference vectors; MZM cosine transfer or above-threshold laser slope",
+      "domain": "Above threshold or quadrature small-signal modulation, loaded 50 ohm RF reference planes",
+      "receiver": "parallel50",
+      "constants": "SI",
+      "inputs": {
+        "slopeEfficiency": { "value": 0.15, "unit": "W/A" },
+        "biasCurrent": { "value": 0.033, "unit": "A" },
+        "thresholdCurrent": { "value": 0.01, "unit": "A" },
+        "currentDrive": { "value": 0.02, "unit": "A/V" },
+        "rho": { "value": 0.8, "unit": "A/W" }
+      },
+      "expected": {
+        "power": { "value": 0.00345, "unit": "W", "tolerance": "relative-linear" },
+        "slope": { "value": 0.003, "unit": "W/V", "tolerance": "relative-linear" },
+        "dc": { "value": 0.00276, "unit": "A", "tolerance": "relative-linear" },
+        "gain": { "value": -24.436974992, "unit": "dB", "tolerance": "absolute-dB" }
+      },
+      "notes": "P0=S*(Ibias-Ith); loaded K=S*gIV; no optical path loss."
+    },
+    {
       "id": "legacy-mzm",
       "classification": "legacy-formula",
       "source": "GUI_MZM.m:140-197",
