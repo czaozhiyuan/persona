@@ -67,6 +67,7 @@ export function scalarColor(value: number, range: { min: number; max: number }, 
 
 export function gridCsv(task: SweepTask, stale: boolean, unit: string) {
   const { xs, ys } = task.grid;
+  const phase = task.input.definition.analysis.modelId === 'ssb-phase';
   const q = (row: unknown[]) => row.map((v) => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(',');
   const rows = [
     q([
@@ -83,6 +84,7 @@ export function gridCsv(task: SweepTask, stale: boolean, unit: string) {
       'status',
       'reason',
       'conditions',
+      ...(phase ? ['ssb_contributions_dBc_per_Hz'] : []),
     ]),
   ];
   const def = task.input.definition;
@@ -111,6 +113,7 @@ export function gridCsv(task: SweepTask, stale: boolean, unit: string) {
           r?.status ?? 'not-computed',
           r && 'reason' in r ? r.reason : '',
           i === 0 && j === 0 ? conditions : '',
+            ...(phase ? [r?.phaseContributions ? JSON.stringify(r.phaseContributions) : ''] : []),
         ]),
       );
     }
