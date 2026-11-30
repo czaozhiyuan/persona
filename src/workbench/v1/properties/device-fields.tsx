@@ -174,7 +174,8 @@ export function readTransfer(data: FormData, transfer: Transfer): Transfer {
       sensitivityDbm: readQuantity(data, 'sensitivity', opticalKinds), overloadDbm: readQuantity(data, 'overload', opticalKinds) };
     case 'splitter': return { ...transfer, ...ports, secondPortId: choice(data, 'secondPort'),
       firstPercent: readQuantity(data, 'percent', ['fixed']), excessLossDb: readQuantity(data, 'excess', ['fixed']) };
-    case 'rf': return { ...transfer, ...ports, gainDb: readQuantity(data, 'gain', rfKinds), nfDb: readQuantity(data, 'nf', rfKinds) };
+    case 'rf': return { ...transfer, ...ports, gainDb: readQuantity(data, 'gain', rfKinds), nfDb: readQuantity(data, 'nf', rfKinds),
+      iip3Dbm: data.has('idealIip3') ? 'ideal' : readQuantity(data, 'iip3', rfKinds), inputP1Dbm: readQuantity(data, 'inputP1', rfKinds) };
     case 'optical': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'),
       gainDb: readQuantity(data, 'gain', opticalKinds), insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds),
       noiseRole: choice(data, 'noiseRole') === 'passive' ? 'passive' : choice(data,'noiseRole') === 'active' ? 'active' : undefined };
@@ -238,6 +239,7 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
     ? new Set(occurrences.filter(item => item.definition.id === definition.id).map(item => dmlMode(driveRef, item)))
     : new Set([driveRef]);
   const allDrives = !!draft && typeof driveRef === 'object';
+  const [idealIip3, setIdealIip3] = useState(transfer.kind === 'rf' && transfer.iip3Dbm === 'ideal');
   const [noiseCoverage, setNoiseCoverage] = useState(transfer.kind === 'oe' ? transfer.activeNoiseCoverage ?? '' : '');
   const [inputType, outputType] = transferTypes[transfer.kind];
   const inputPorts = definition.ports.filter(port => supportsDirection(port.direction, 'in') && port.type === inputType);
@@ -279,6 +281,11 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
     {transfer.kind === 'rf' && <>
       <QuantityField name="gain" label="增益" kinds={rfKinds} value={transfer.gainDb} parameters={parameters}
         onCurveApply={draft ? undefined : gainDb => saveCurve({ ...transfer, gainDb })} />
+      <label><input type="checkbox" name="idealIip3" checked={idealIip3} onChange={e => setIdealIip3(e.target.checked)} />理想三阶线性级（IIP3 为 ∞）</label>
+      <QuantityField hidden={idealIip3} name="iip3" label="输入 IIP3（dBm/每音）" unit="dBm" kinds={rfKinds}
+        value={transfer.iip3Dbm === 'ideal' ? undefined : transfer.iip3Dbm} parameters={parameters}
+        onCurveApply={draft ? undefined : iip3Dbm => saveCurve({ ...transfer, iip3Dbm })} />
+      <QuantityField name="inputP1" label="输入 P1dB（dBm/单音）" unit="dBm" kinds={rfKinds} value={transfer.inputP1Dbm} parameters={parameters} onCurveApply={draft ? undefined : inputP1Dbm => saveCurve({ ...transfer,inputP1Dbm })} />
       <QuantityField name="nf" label="噪声系数" kinds={rfKinds} value={transfer.nfDb} parameters={parameters}
         onCurveApply={draft ? undefined : nfDb => saveCurve({ ...transfer, nfDb })} />
     </>}

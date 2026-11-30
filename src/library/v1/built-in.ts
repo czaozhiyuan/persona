@@ -24,6 +24,11 @@ const wdmPorts: PortDefinition[] = [
   wdmPort('CH3', 'CWDM_1371', 'out'), wdmPort('CH4', 'CWDM_1391', 'out'),
 ];
 const gain = numeric('gain', '增益', 'dB');
+const rfDistortionParameters: NumericParameter[] = [
+  { ...numeric('iip3', '输入 IIP3（每音）', 'dBm'), valueKind: 'rfValue' },
+  { ...numeric('inputP1', '输入 P1dB（单音）', 'dBm'), valueKind: 'rfValue' },
+];
+const rfDistortion = { iip3Dbm: parameter('iip3'), inputP1Dbm: parameter('inputP1') };
 const attenuation = numeric('gain', '净增益（带符号）', 'dB', { max: 0 });
 const insertionLoss = { ...numeric('loss', '插入损耗', 'dB', { min: 0 }), defaultValue: { kind: 'fixed', value: 1 } } as const;
 const capacity = numeric('capacity', '额定输出功率', 'W', { min: 0 });
@@ -42,8 +47,8 @@ export const isBlankTemplate = (id: string) => id === blankComponentId || id ===
 export const builtInDefinitions = [
   {
     kind: 'component', id: 'library-rf-gain', iconKey: 'amplifier', name: '射频增益器件（示例）', ports: poweredRfPorts,
-    parameters: [{ ...gain, defaultValue: { kind: 'fixed', value: 6 } }],
-    transfers: [{ kind: 'rf', fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
+    parameters: [{ ...gain, defaultValue: { kind: 'fixed', value: 6 } }, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
   },
   {
     kind: 'component', id: 'library-optical-source', iconKey: 'multiWavelengthSource', name: '双波长光源', ports: [
@@ -165,13 +170,13 @@ export const builtInDefinitions = [
   {
     kind: 'component', id: 'library-rf-amplifier', iconKey: 'amplifier', name: '射频放大器', ports: poweredRfPorts,
     parameters: [{ ...gain, valueKind: 'rfValue', defaultValue: fixed(5) },
-      { ...numeric('nf', '噪声系数', 'dB', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(3) }],
-    transfers: [{ kind: 'rf', fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), nfDb: parameter('nf') }],
+      { ...numeric('nf', '噪声系数', 'dB', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(3) }, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), nfDb: parameter('nf') }],
   },
   {
     kind: 'component', id: 'library-rf-attenuator', iconKey: 'rfAttenuator', name: '射频衰减器', ports: rfPorts,
-    parameters: [{ ...attenuation, valueKind: 'rfValue', defaultValue: fixed(-3) }],
-    transfers: [{ kind: 'rf', fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
+    parameters: [{ ...attenuation, valueKind: 'rfValue', defaultValue: fixed(-3) }, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
   },
   {
     kind: 'component', id: 'library-dc-supply', iconKey: 'dcSupply', name: 'AC/DC 电源',

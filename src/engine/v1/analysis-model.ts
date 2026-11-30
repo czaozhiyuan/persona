@@ -8,6 +8,7 @@ import type { BudgetMetric } from './budget-metric';
 import { resolveHierarchy } from './hierarchy';
 import { createLinkBudget, type LinkBudgetPoint } from './link-budget';
 import { createOpticalBudget, type OpticalBudget } from './optical-budget';
+import { distortionMethod } from './distortion-budget';
 import { prepareDsbDispersion } from './dsb-dispersion';
 import { isRfFrequency } from './rf-budget';
 import { simulationFailure, simulationValue } from './simulation-physics';
@@ -38,6 +39,17 @@ const opticalPower = metric('optical-power', '光功率', 'dBm', '标准光通�
 const current = metric('pd-current', 'PD 平均电流', 'A', '光电探测', 'OPTICAL', { plane: '探测器光输入' });
 const slope = metric('modulation-slope', '光功率调制斜率', 'W/V', '加载电压小信号导数', 'OPTICAL', { plane: '调制器光输出' });
 const depth = metric('modulation-depth', '调制深度', 'ratio', '基波光功率峰值与平均值之比', 'OPTICAL', { plane: '调制器光输出' });
+const inputReference = { plane: '链路加载输入', impedanceOhm: 50, powerBasis: 'per-tone' as const };
+export const isLocalDistortion = (id: string) => id === 'local-input-p1db' || id === 'local-input-iip3';
+const localReference = { ...inputReference, plane: '所选器件的加载 RF 输入' };
+const distortionMetrics = [
+  metric('local-input-p1db','局部输入 P1dB（单音）','dBm','RF 声明的单音输入压缩点；理想无记忆 MZM 求 2J₁(m)/m = 10^(−1/20) 首个正根，Pin=(mVπ/π)²/(2R)','RF',localReference),
+  metric('local-input-iip3','局部输入 IIP3（每音）','dBm','等幅小信号双音；RF 声明的输入截点或理想 MZM 每音 4Vπ²/(π²R) W','RF',localReference),
+  metric('cascade-iip3','级联输入 IIP3（每音）','dBm',distortionMethod,'RF',inputReference),
+  metric('iip3-total','IIP3 对应双音总输入功率','dBm',distortionMethod,'RF',{...inputReference,powerBasis:'total'}),
+  metric('sfdr3-density','SFDR3 密度','dB·Hz^(2/3)','(2/3)·(IIP3每音,dBm − Nin,dBm/Hz)，Nin 来自含源输入折算总噪声 PSD','RF',inputReference),
+  metric('sfdr3-band','带内 SFDR3','dB','SFDR3 密度减去 (2/3)·10log₁₀(B/1Hz)，假设带内白噪声','RF',inputReference),
+];
 const noiseMetrics = [
   metric('noise-figure', '噪声系数 NF', 'dB', 'T0 = 290 K，单边 PSD', 'RF', { plane: '加载输入至输出', impedanceOhm: 50 }),
   metric('noise-output-psd', '含源总输出噪声 PSD', 'W/Hz', '单边 PSD', 'RF', { plane: '加载输出', impedanceOhm: 50 }),
@@ -72,6 +84,21 @@ function prepareLink(project: Project, excitation: AnalysisExcitation, { frequen
       cache.set(link.id, point);
     }
     if (point.kind === 'unresolved') return { failure: ['not_rf','feedback_loop'].includes(point.pathIssue.status) ? 'unsupported' : 'missing', reason: point.pathIssue.reason };
+    if (distortionMetrics.some(m => m.id === metricId)) {
+      const d = point.distortion;
+      if (!d) return absent('没有适用的失真路径。');
+      if (isLocalDistortion(metricId)) {
+        const stage = target.endpoint ? d.stages.find(s => same(s.input,target.endpoint!))
+          : d.stages.length === 1 ? d.stages[0] : undefined;
+        if (!stage) return unsupported('请选择路径中的一个器件 RF 输入参考面。');
+        const value = metricId === 'local-input-p1db' ? stage.p1 : stage.iip3;
+        return value === 'ideal' ? unsupported('显式理想三阶线性级，IIP3 为 ∞。') : value;
+      }
+      if (target.endpoint && !same(target.endpoint,link.from)) return unsupported('级联失真指标折算至链路 RF 输入。');
+      if (metricId === 'cascade-iip3') return d.iip3;
+      if (metricId === 'iip3-total') return d.total;
+      return metricId === 'sfdr3-density' ? d.density : d.inBand;
+    }
     if (noiseMetrics.some(m => m.id === metricId)) {
       if (target.endpoint && !same(target.endpoint, link.to)) return unsupported('噪声预算绑定到链路终点。');
       if (metricId === 'noise-figure') return point.nfDb;
@@ -119,7 +146,7 @@ export const analysisModels: readonly AnalysisModel[] = [{
   id: 'link-budget', name: '链路预算', version: '1', capabilities: ['rf-link', 'eo-oe-link'],
   ports: [{ role: 'input', type: 'RF', description: '链路单音激励' }, { role: 'output', type: 'RF', description: '加载输出' },
     { role: 'input', type: 'OPTICAL', description: '可观测的光输入和探测器' }],
-  parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth, ...noiseMetrics], prepare: prepareLink,
+  parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth, ...noiseMetrics, ...distortionMetrics], prepare: prepareLink,
 }, {
   id: 'optical-port', name: '局部光功率', version: '1', capabilities: ['optical-path'],
   ports: [{ role: 'input', type: 'OPTICAL', description: '指定光源' }, { role: 'output', type: 'OPTICAL', description: '观测光端口' }],
@@ -167,7 +194,7 @@ function excitationProblem(hierarchy: ReturnType<typeof resolveHierarchy>, excit
 
 export function observationMetadata(model: AnalysisModel, metadata: ResultMetadata, target: ObservationTarget) {
   return { unit: metadata.unit, reference: { ...metadata.reference, plane: metadata.reference.plane + ' ' + JSON.stringify(target) },
-    method: model.id + '/' + model.version + '/' + metadata.id };
+    method: model.id + '/' + model.version + '/' + metadata.id + (distortionMetrics.includes(metadata) ? ' · ' + metadata.domain : '') };
 }
 
 type PointDiagnostic = { status: SimulationFailureStatus; reason: string; location: string;

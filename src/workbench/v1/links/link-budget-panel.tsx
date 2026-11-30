@@ -1,5 +1,7 @@
 import { loadedVoltages } from '../../../engine/v1/conversion-budget';
 import { DEFAULT_RF_INPUT_POWER_DBM } from '../../../engine/v1/rf-budget';
+import { distortionMethod, mzm1dBDepth } from '../../../engine/v1/distortion-budget';
+import type { BudgetMetric } from '../../../engine/v1/budget-metric';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import type { createLinkBudget, LinkBudgetConditions, LinkBudgetPoint, RfScanRange } from '../../../engine/v1/link-budget';
@@ -14,6 +16,10 @@ import { Metric, Rating } from '../budgets/budget-values';
 const statusLabels = { valid: '可计算', partial: '部分可计算', error: '不可计算' };
 
 type PortLabels = Pick<LinkOptions, 'showEndpoint' | 'showPort'>;
+
+function DistortionMetric({ metric }: { metric: BudgetMetric }) {
+  return metric.availability === 'available' ? <>{Number(metric.value.toPrecision(9))} {metric.unit}</> : <Metric metric={metric}/>;
+}
 
 function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
   point: LinkBudgetPoint; labels: PortLabels; locate: (endpoint: EndpointRef) => void;
@@ -32,6 +38,20 @@ function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
         <div><dt>外部 50 Ω Vpp</dt><dd><Metric metric={voltages.vpp} /></dd></div>
       </>}
     </dl>
+    {point.kind !== 'unresolved' && point.distortion && <details><summary>失真预算 · P1dB / IIP3 / SFDR3</summary>
+      <p>加载 50 Ω · {distortionMethod}。SFDR3 使用含源输入折算噪声与等效噪声带宽。</p>
+      <dl className="v1-budget-metrics">
+        <div><dt>链路输入 IIP3（每音）</dt><dd><DistortionMetric metric={point.distortion.iip3}/></dd></div>
+        <div><dt>IIP3 对应双音总输入功率</dt><dd><DistortionMetric metric={point.distortion.total}/></dd></div>
+        <div><dt>SFDR3 密度</dt><dd><DistortionMetric metric={point.distortion.density}/></dd></div>
+        <div><dt>带内 SFDR3</dt><dd><DistortionMetric metric={point.distortion.inBand}/></dd></div>
+      </dl>
+      <div className="v1-budget-table"><table><thead><tr><th>器件 RF 输入</th><th>参考输出</th><th>局部输入 P1dB（单音）</th><th>局部输入 IIP3（每音）</th></tr></thead>
+        <tbody>{point.distortion.stages.map((s,i) => <tr key={i}><th>{showEndpoint(s.input)}</th><td>{showEndpoint(s.output)}</td>
+          <td><DistortionMetric metric={s.p1}/>{s.legacyP1 && <small> · 理想 MZM 基波根 m = {mzm1dBDepth.toPrecision(12)}；Legacy 近似 −0.4 + 20 log₁₀(Vπ) = <DistortionMetric metric={s.legacyP1}/></small>}</td>
+          <td>{s.iip3 === 'ideal' ? '∞（显式理想）' : <DistortionMetric metric={s.iip3}/>}</td></tr>)}</tbody>
+      </table></div>
+    </details>}
     {point.kind !== 'unresolved' && point.noise && <details><summary>噪声分项 · 加载 50 Ω · 单边 PSD</summary>
       <p>输出参考面 · {showEndpoint(point.noise.reference)}。含源总量计入输入参考源和 DUT 项，测量接收机单列。</p>
       <div className="v1-budget-table"><table><thead><tr><th>分类 / 来源</th><th>局部功率参考面</th><th>电流 PSD</th><th>局部功率 PSD</th><th>后续增益</th><th>折算到输出</th></tr></thead>
