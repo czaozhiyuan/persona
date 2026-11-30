@@ -28,7 +28,7 @@ export const multiply = (a: Complex, b: Complex) => complex(a.re * b.re - a.im *
 export const conjugate = (a: Complex) => complex(a.re, -a.im);
 export const squaredMagnitude = (a: Complex) => finite(a.re * a.re + a.im * a.im);
 
-// A binary lattice keeps in-domain translations and sums exact after input quantization.
+// The lattice is used for bin identity only. Frequency arithmetic uses representative raw Hz.
 export const frequencyStepHz = 1 / 64;
 export function canonicalHz(hz: number): number {
   const tick = Math.round(Math.abs(finite(hz)) / frequencyStepHz);
@@ -38,10 +38,13 @@ export function canonicalHz(hz: number): number {
 
 class LineSum {
   private readonly bins = new Map<number, SpectrumLine & { rawHz: number }>();
+  constructor(private readonly optical = false) {}
 
-  put(hz: number, raw: number, amplitude: Complex) {
-    const frequencyHz = canonicalHz(hz);
+  put(raw: number, amplitude: Complex) {
     const rawHz = finite(raw);
+    let frequencyHz = canonicalHz(rawHz);
+    // Absolute optical frequencies are positive; keep half-bin ties invariant under an integer-Hz rebase.
+    if (this.optical && rawHz < 0 && rawHz - frequencyHz === frequencyStepHz / 2) frequencyHz += frequencyStepHz;
     const prior = this.bins.get(frequencyHz);
     this.bins.set(frequencyHz, { frequencyHz, rawHz: Math.min(prior?.rawHz ?? rawHz, rawHz) || 0,
       amplitude: add(prior?.amplitude ?? { re: 0, im: 0 }, amplitude) });
@@ -53,15 +56,16 @@ class LineSum {
   }
 }
 
-export function mergeLines(lines: readonly SpectrumLine[]) {
-  const sum = new LineSum();
-  for (const line of lines) sum.put(line.frequencyHz, line.rawHz ?? line.frequencyHz, line.amplitude);
+export function mergeLines(lines: readonly SpectrumLine[], basis: 'signed' | 'optical' = 'signed') {
+  const sum = new LineSum(basis === 'optical');
+  for (const line of lines) sum.put(line.rawHz ?? line.frequencyHz, line.amplitude);
   return sum.lines();
 }
 
-export function shiftLines(lines: readonly SpectrumLine[], shiftHz: number, rawShiftHz = shiftHz) {
-  const shift = canonicalHz(shiftHz), sum = new LineSum();
-  for (const line of lines) sum.put(canonicalHz(line.frequencyHz) + shift, (line.rawHz ?? line.frequencyHz) + rawShiftHz, line.amplitude);
+export function shiftLines(lines: readonly SpectrumLine[], shiftHz: number) {
+  canonicalHz(shiftHz);
+  const sum = new LineSum();
+  for (const line of lines) sum.put((line.rawHz ?? line.frequencyHz) + shiftHz, line.amplitude);
   return sum.lines();
 }
 
@@ -70,20 +74,26 @@ export function conjugateLines(lines: readonly SpectrumLine[]) {
   return mergeLines(lines.map(l => ({ frequencyHz: -l.frequencyHz, rawHz: -(l.rawHz ?? l.frequencyHz), amplitude: conjugate(l.amplitude) })));
 }
 
-export function convolveLines(a: readonly SpectrumLine[], b: readonly SpectrumLine[], maxProducts = 1_000_000) {
-  const left = mergeLines(a), right = mergeLines(b), sum = new LineSum();
+function products(left: readonly SpectrumLine[], right: readonly SpectrumLine[], maxProducts: number, correlation: boolean) {
+  const sum = new LineSum();
   if (!Number.isSafeInteger(maxProducts) || maxProducts < 0) throw new SpectrumError('outside-domain', '乘积运算预算须为非负安全整数。');
   const count = left.length * right.length;
   if (count > maxProducts) throw new SpectrumError('numerical-failure', `离散卷积需要 ${count} 次乘积，预算为 ${maxProducts}。`);
+  for (const lines of [left, right]) for (const line of lines) canonicalHz(line.rawHz ?? line.frequencyHz);
   for (const x of left) for (const y of right) {
-    sum.put(x.frequencyHz + y.frequencyHz, x.rawHz + y.rawHz, multiply(x.amplitude, y.amplitude));
+    const a = x.rawHz ?? x.frequencyHz, b = y.rawHz ?? y.frequencyHz;
+    sum.put(correlation ? a - b : a + b, multiply(x.amplitude, correlation ? conjugate(y.amplitude) : y.amplitude));
   }
   return sum.lines();
 }
 
+export function convolveLines(a: readonly SpectrumLine[], b: readonly SpectrumLine[], maxProducts = 1_000_000) {
+  return products(a, b, maxProducts, false);
+}
+
 /** Coefficients of |s(t)|², including signed difference frequencies and DC. */
-export function autocorrelateLines(lines: readonly SpectrumLine[], maxProducts?: number) {
-  return convolveLines(lines, conjugateLines(lines), maxProducts);
+export function autocorrelateLines(lines: readonly SpectrumLine[], maxProducts = 1_000_000) {
+  return products(lines, lines, maxProducts, true);
 }
 
 /** Sample only the signed offset series; never sample the optical carrier. */

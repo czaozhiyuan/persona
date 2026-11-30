@@ -1,4 +1,4 @@
-import { autocorrelateLines, canonicalHz, finite, mergeLines, shiftLines, SpectrumError, spectrumResult, squaredMagnitude } from './discrete-fourier';
+import { autocorrelateLines, finite, mergeLines, SpectrumError, spectrumResult, squaredMagnitude } from './discrete-fourier';
 import type { SpectrumLine } from './discrete-fourier';
 import { simulationFailure, simulationValue } from './simulation-physics';
 import type { SimulationReference, SimulationResult } from './simulation-physics';
@@ -18,14 +18,11 @@ function groupedFields(fields: OpticalSignal['fields'], carrierHz = fields?.[0]?
   if (!fields) throw new SpectrumError('missing', '缺少光场输入。');
   if (carrierHz === undefined) return [];
   carrier(carrierHz);
+  const originHz = Math.trunc(carrierHz);
   const groups = new Map<string, { polarization: string; coherenceId?: string; lines: SpectrumLine[] }>();
   for (const [index, field] of fields.entries()) {
     if (!field.polarization || field.coherenceId === '') throw new SpectrumError('missing', '需要偏振基标识及有效的相干参考标识。');
     const from = carrier(field.carrierHz);
-    // Quantize each carrier's fractional part independently so changing the reference is a translation.
-    const delta = (Math.trunc(from) - Math.trunc(carrierHz)) +
-      (canonicalHz(from % 1) - canonicalHz(carrierHz % 1));
-    const shifted = shiftLines(field.lines, delta, from - carrierHz);
     // An undeclared phase is local to this field, even when carrier and polarization coincide.
     const key = JSON.stringify([field.polarization, field.coherenceId ?? index]);
     let group = groups.get(key);
@@ -33,9 +30,16 @@ function groupedFields(fields: OpticalSignal['fields'], carrierHz = fields?.[0]?
       group = { polarization: field.polarization, ...(field.coherenceId && { coherenceId: field.coherenceId }), lines: [] };
       groups.set(key, group);
     }
-    for (const line of shifted) group.lines.push(line);
+    for (const line of field.lines) {
+      const offset = (line.rawHz ?? line.frequencyHz) + (from - originHz);
+      group.lines.push({ frequencyHz: offset, amplitude: line.amplitude });
+    }
   }
-  return [...groups.values()].map(group => ({ ...group, carrierHz, lines: mergeLines(group.lines) })).filter(group => group.lines.length);
+  // Merge on a carrier-independent lattice, then express both offsets at the exact requested reference.
+  const residual = carrierHz - originHz;
+  return [...groups.values()].map(group => ({ ...group, carrierHz,
+    lines: mergeLines(group.lines, 'optical').map(l => ({ ...l, frequencyHz: l.frequencyHz - residual, rawHz: l.rawHz - residual })) }))
+    .filter(group => group.lines.length);
 }
 
 /** Modes may be propagated separately; each returned line amplitude is in sqrt(W). */

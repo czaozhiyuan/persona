@@ -41,6 +41,20 @@ test('complex convolution, conjugation and signed steady-state reconstruction', 
   assert.match(JSON.stringify(spectrumResult(() => convolveLines(x,y,3))), /numerical-failure.*4.*3/);
 });
 
+test('direct, shifted and convolved representations of the same raw sum cancel in one bin', () => {
+  const a = 1e6 + .005, b = 2e6 + .005;
+  const inverse = line(a + b, -1);
+  const direct = mergeLines([line(a + b, 1)])[0];
+  for (const calculated of [convolveLines([line(a,1)],[line(b,1)]), shiftLines([line(a,1)],b)]) {
+    assert.equal(calculated[0].rawHz, a + b);
+    assert.equal(calculated[0].frequencyHz, direct.frequencyHz);
+    assert.deepEqual(mergeLines([...calculated,inverse]), []);
+    const signal = {reference, fields:[field([...calculated,inverse],'shared')]};
+    assert.equal(ok(opticalMeanPower(signal)),0);
+    assert.deepEqual(ok(opticalBeatSpectrum(signal)).lines,[]);
+  }
+});
+
 test('RF single/double-sided RMS, negative DC and phase-quadrature tone', () => {
   const lines = [line(0,-1),line(2e9,0,-.5),line(-2e9,0,.5)];
   const stats = ok(rfStatistics({reference, lines}));
@@ -72,6 +86,14 @@ test('beat coefficients preserve phase and difference through a change of optica
     ({...g,carrierHz: 20e12 + i * 0.01953125}))};
   const changedReference = ok(combineOpticalFields(fractional, 20e12 + 0.01171875));
   assert.deepEqual(ok(opticalBeatSpectrum(changedReference)).lines,ok(opticalBeatSpectrum(fractional)).lines);
+  // The two physical tones straddle zero at one reference, but share an optical bin at both references.
+  const local = 20e12, halfBin = frequencyStepHz / 2;
+  for (const referenceShift of [0, halfBin, -1]) {
+    const sameBin = { reference, fields: [{ ...field([line(halfBin - referenceShift,1),
+      line(halfBin + .001 - referenceShift,-1)],'laser'), carrierHz: local + referenceShift }] };
+    assert.equal(ok(opticalMeanPower(sameBin)),0);
+    assert.deepEqual(ok(opticalBeatSpectrum(sameBin)).lines,[]);
+  }
 });
 
 test('unknown relative phase yields mean power but no deterministic interference spectrum', () => {
