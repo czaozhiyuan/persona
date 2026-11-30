@@ -236,8 +236,13 @@ export function createConversionPathBudget(graph: SignalGraph, { workingPointOut
           diagnostics.push({ code: 'missing_gain', endpoint: missingAt, reason });
         }
         const extrapolated = largeDrive || beyondSmallSignal(modulationDepth);
-        noiseStages.push({ gainDb: gain, limit: extrapolated ? { endpoint: eoInput, failure: 'outside-domain',
-          reason: '调制超出小信号范围，无法合成该工作点的整链噪声。' } : undefined,
+        let limit: NoiseStage['limit'];
+        if (modulationDepth.availability === 'unavailable') {
+          limit = { endpoint: eoInput, failure: modulationDepth.failure ?? 'missing', reason: modulationDepth.reason };
+        } else if (extrapolated) {
+          limit = { endpoint: eoInput, failure: 'outside-domain', reason: '调制超出小信号范围，无法合成该工作点的整链噪声。' };
+        }
+        noiseStages.push({ gainDb: gain, limit,
           terms: conversionNoise(pd, detector, pdInput, edge.to.ref, optical, averageCurrent, frequencyGHz,
           ref => instances.get(JSON.stringify(ref.instancePath))) });
         const inputRating = checkInputRating(eoInput, edge.from.definition.inputRating, powerDbm);

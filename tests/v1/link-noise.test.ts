@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createLinkBudget } from '../../src/engine/v1/link-budget';
+import { builtInDefinitions } from '../../src/library/v1/built-in';
 import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
 import { sourceThermalPsd } from '../../src/engine/v1/link-noise';
 import type { BudgetMetric } from '../../src/engine/v1/budget-metric';
@@ -124,6 +125,51 @@ test('a drive outside the small-signal domain preserves detector estimates and i
   close(n(term(noise,'散粒').psd), 4.005441585e-21);
   assert.ok(noiseObservations(project, 'dml-link', 0).results.every(r => r.result.status === 'outside-domain'));
   assert.ok(noiseObservations(project, 'dml-link', -20).results.every(r => r.result.status === 'ok'));
+});
+
+test('DML measured slope with a composite receiver still needs P0 to establish the small-signal domain', () => {
+  const active = setup({ receiver: 'active50', loadedGain: f(20), activeNoiseCoverage: 'complete', addedNoisePsd: f(1e-19) });
+  const missing = parseProjectJson(serializeProjectJson({ ...active, componentDefinitions: active.componentDefinitions.map(d =>
+    d.id !== 'library-dml' ? d : { ...d, parameters: d.parameters?.map(p => p.id === 'power' ? { ...p, defaultValue: undefined } : p) }),
+    instanceSettings: active.instanceSettings!.map(s => s.instancePath[0] === 'dml' ? { ...s,
+      parameterOverrides: Object.fromEntries(Object.entries(s.parameterOverrides!).filter(([key]) => key !== 'power')) } : s) }));
+  const { point, noise } = measured(missing, 1000, undefined, 'dml-link', 0);
+  const depth = point.segments[0].modulationDepth;
+  assert.equal(depth.availability, 'unavailable');
+  assert.match(depth.reason, /P0/);
+  assert.equal(point.status, 'partial');
+  close(n(point.gainDb), -20);
+  close(n(term(noise, '有源接收器总附加噪声').psd), 1e-19);
+  const observations = noiseObservations(missing, 'dml-link', 0);
+  assert.deepEqual(observations.results.map(r => r.result.status), Array(5).fill('missing'));
+  assert.ok(observations.diagnostics.every(d => d.reason === depth.reason));
+  assert.ok(noiseObservations(active, 'dml-link', 0).results.every(r => r.result.status === 'outside-domain'));
+  close(n(measured(active).point.nfDb), 33.9769257101);
+});
+
+test('a persisted passive fiber supports dispersion and noise observations on the same MZM link', () => {
+  const base = setup();
+  const fiber = builtInDefinitions.find(d => d.id === 'library-fiber') as ComponentDefinition;
+  const target = { kind: 'link' as const, linkId: 'mzm-link' };
+  const common = { name: 'MZM', modelVersion: '1', frequencyGHz: 1, excitation: { inputPowerDbm: -20, noiseBandwidthHz: 1000 } };
+  const project = parseProjectJson(serializeProjectJson({ ...base, componentDefinitions: [...base.componentDefinitions, { ...fiber,
+    transfers: fiber.transfers!.map(t => t.kind === 'optical' ? { ...t, noiseRole: 'passive' } : t) }],
+    moduleDefinitions: base.moduleDefinitions.map(m => ({ ...m,
+      instances: [...m.instances, { id: 'fiber', definitionId: fiber.id, name: 'Fiber',
+        parameterOverrides: { lengthKm: f(10), dispersion: f(16), loss: f(0) } }],
+      connections: [...m.connections!.map(c => c.id === 'mzm-pd' ? { ...c, to: { instanceId: 'fiber', portId: 'OPT_IN' } } : c),
+        { id: 'fiber-pd', from: { instanceId: 'fiber', portId: 'OPT_OUT' }, to: { instanceId: 'pd1', portId: 'OPT_IN' } }] })),
+    analyses: [
+      { ...common, id: 'noise', modelId: 'link-budget', observations: ['noise-figure', 'noise-power'].map(metricId => ({ metricId, target })) },
+      { ...common, id: 'dsb', modelId: 'dsb-imdd', customWavelengthNm: 1550, observations: [{ metricId: 'dsb-first-null', target }] }
+    ] }));
+  const [noise, dispersion] = project.analyses!.map(analysis => solveAnalysisPoint(project, analysis));
+  assert.deepEqual([noise.diagnostics, dispersion.diagnostics], [[], []]);
+  const first = dispersion.results[0].result;
+  assert.equal(first.status, 'ok'); close(first.value, 19.747115399);
+  const reference = measured(base, 1000, undefined, 'mzm-link');
+  const expected = [n(reference.point.nfDb), n(reference.noise.integratedPower!)];
+  noise.results.forEach(({ result }, index) => { assert.equal(result.status, 'ok'); close(result.value, expected[index]); });
 });
 
 function twoModulators(shared: boolean, ideal: boolean, active: boolean) {

@@ -128,11 +128,15 @@ test('EO→OE scans keep optical power and diagnostics, use discrete channels an
     assert.equal(value(point.segments[0].pdPowerDbm), -2 - 10 * Math.log10(2));
     assert.equal(point.segments[0].channelId, 'DWDM_CH28');
     assert.equal(point.nfDb.availability, 'unavailable');
-    assert.match(point.nfDb.reason, /显式接收器附加噪声.*RX_A\/pd\/RF_OUT/);
+    const receiverNoise = point.noise!.contributions.find(t => t.name === '显式接收器附加噪声')!;
+    assert.equal(receiverNoise.psd.availability, 'unavailable');
+    assert.deepEqual(receiverNoise.endpoint, { instancePath: ['RX_A', 'pd'], portId: 'RF_OUT' });
     if (expectedGain === undefined) {
+      assert.match(point.nfDb.reason, /RF Vπ.*超出曲线范围/);
       assert.equal(point.gainDb.availability, 'unavailable');
       assert.match(point.gainDb.reason, /超出曲线范围/);
     } else {
+      assert.match(point.nfDb.reason, /显式接收器附加噪声.*RX_A\/pd\/RF_OUT/);
       assert.ok(Math.abs(value(point.gainDb) - gain(2, expectedGain)) < 1e-10);
     }
   }

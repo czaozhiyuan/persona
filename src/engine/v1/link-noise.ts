@@ -1,7 +1,7 @@
 import type { EndpointRef } from '../../model/v1/types';
 import type { NumericUnit } from '../../model/v1/parameters';
 import { addGain, budgetValue, unavailable, type BudgetMetric } from './budget-metric';
-import { simulationConstants } from './simulation-physics';
+import { simulationConstants, type SimulationFailureStatus } from './simulation-physics';
 
 const { elementaryChargeC: q, boltzmannJPerK: kB, noiseReferenceTemperatureK: T0 } = simulationConstants;
 export const sourceThermalPsd = kB * T0;
@@ -11,7 +11,7 @@ export type NoiseTerm = {
   name: string; endpoint: EndpointRef; localPlane?: EndpointRef; psd: Psd; temperatureK?: number; currentPsd?: CurrentPsd;
   rinSource?: EndpointRef;
 };
-type NoiseLimit = { endpoint: EndpointRef; reason: string; failure: 'unsupported' | 'outside-domain' };
+type NoiseLimit = { endpoint: EndpointRef; reason: string; failure: SimulationFailureStatus };
 export type NoiseStage = { gainDb: BudgetMetric<'dB'>; terms: NoiseTerm[]; limit?: NoiseLimit };
 type Contribution = NoiseTerm & { category: 'source' | 'dut' | 'receiver'; downstreamGainDb: BudgetMetric<'dB'>; outputPsd: Psd };
 export type LinkNoise = {
