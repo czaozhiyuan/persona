@@ -27,4 +27,4 @@
 
 在仓库根目录运行 `npm run test:v1:model` 与 `npm run build`。用 `node tests/browser/analytic-migration.mjs` 验证阶段 A，用 `node tests/browser/field-examples.mjs` 验证这八份工程。两个浏览器脚本都可在命令末尾传入已打包 HTML 的路径，读取其同目录示例。后者在 `artifacts/test-results/field-examples/` 保存导出与重开数据。
 
-可用 Python 标准库运行 `python scripts/field-example-reference.py --check-csv artifacts/test-results/field-examples`，逐行核对实际导出的相位、热力图、色散和微环响应。要重新生成独立期望，在脚本名后传入输出 JSON 路径。日常运行只需单 HTML 与工程 JSON。
+可用 Python 标准库运行 `python scripts/field-example-reference.py --check-csv artifacts/test-results/field-examples`，逐行核对实际导出的相位、热力图、色散和微环响应。运行 `python tests/field-example-csv.py` 会在导出副本上复核缺失坐标、重复测点、非有限数值和错误状态。要重新生成独立期望，在脚本名后传入输出 JSON 路径。日常运行只需单 HTML 与工程 JSON。

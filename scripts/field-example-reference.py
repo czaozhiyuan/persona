@@ -1,7 +1,7 @@
 """Independent complex-field and square-law references for the sample projects (SI units)."""
 
 from cmath import exp, phase
-from math import cos, degrees, log10, pi, radians, sqrt
+from math import cos, degrees, isfinite, log10, pi, radians, sqrt
 import csv
 import json
 from pathlib import Path
@@ -147,69 +147,189 @@ def references():
 
 
 def check_exports(folder):
-    """Compare the actual offline Figure CSV values with independent reference functions."""
+    """Compare measured coordinates, identities and values with the sample definitions."""
 
     def rows(name):
         with (folder / (name + ".csv")).open(encoding="utf-8-sig", newline="") as fp:
-            records = list(csv.DictReader(fp))
-        if not records:
-            raise ValueError(name + " contains no data")
-        return records
+            return list(csv.DictReader(fp))
+
+    def finite(value):
+        number = float(value)
+        if not isfinite(number):
+            raise ValueError(f"Non-finite measurement: {value}")
+        return number
 
     def near(a, b, limit):
-        if abs(a - b) > limit:
+        if abs(finite(a) - finite(b)) > limit:
             raise ValueError(f"{a} differs from {b}, tolerance {limit}")
 
+    def require(row, **fields):
+        for key, expected in fields.items():
+            if row.get(key) != expected:
+                raise ValueError(f"{key}: expected {expected!r}, got {row.get(key)!r}")
+
+    def index(name, keys, coordinate):
+        """Each required key must have exactly one measurement, in any order."""
+        remaining = set(keys)
+        measurements = {}
+        for item in rows(name):
+            key = coordinate(item)
+            if key not in remaining:
+                raise ValueError(f"{name}: unexpected or duplicate coordinate {key}")
+            remaining.remove(key)
+            measurements[key] = item
+        if remaining:
+            raise ValueError(f"{name}: missing coordinates {remaining}")
+        return measurements
+
+    def scan_port(row, metric, x_unit, y_unit):
+        require(
+            row,
+            role="current",
+            retained="false",
+            metric=metric,
+            x_unit=x_unit,
+            y_unit=y_unit,
+        )
+        plane = json.loads(row["reference"])["plane"]
+        target = json.loads(plane[plane.index("{") :])
+        require(target, kind="port")
+        endpoint = target["endpoint"]
+        return "/".join([*endpoint["instancePath"], endpoint["portId"]])
+
+    def pd_x(row, x_unit):
+        if scan_port(row, "rf-target", x_unit, "dBm") != "pd/RF_OUT":
+            raise ValueError("Expected measurement at pd/RF_OUT")
+        return finite(row["x"])
+
+    def reading(row):
+        require(row, status="ok")
+        return finite(row["value"])
+
+    lengths = (0, 2.5, 5, 7.5, 10)
     for kind in ("dsb", "ssb"):
-        data = rows("fiber-" + kind + "-length")
-        near(len(data), 5, 0)
-        for item in data:
-            p = 10 ** ((float(item["value"]) - 30) / 10)
-            wanted = fiber(kind == "ssb", F0, float(item["x"]))["powerW"]
+        data = index("fiber-" + kind + "-length", lengths, lambda row: pd_x(row, "km"))
+        for km, row in data.items():
+            wanted = fiber(kind == "ssb", F0, km)["powerW"]
             if wanted / P < 1e-15:
-                near(p / P, 0, 1e-14)
+                # The 1D logarithmic series writes an empty value for a physical zero.
+                if row["status"] == "log-zero":
+                    require(row, value="")
+                elif reading(row) > 10 * log10(1000 * P * 1e-14):
+                    raise ValueError(
+                        "DSB null exceeds the input-normalized absolute tolerance"
+                    )
             else:
-                near(10 * log10(p / wanted), 0, 0.05)
+                near(reading(row), 10 * log10(1000 * wanted), 0.05)
 
     for f in (2, 8):
         name = "rf-lo-" + ("diff" if f == 2 else "sum") + "-phase"
-        data = [
-            v
-            for v in rows(name)
-            if v["kind"] == "电压复相位" and abs(float(v["x"]) * 1e9 - f * 1e9) <= 1
-        ]
-        near(len(data), 1, 0)
-        near(float(data[0]["value"]), mixer()[str(f)]["phaseDeg"], 0.01)
+        matches = []
+        for row in rows(name):
+            require(
+                row,
+                kind="电压复相位",
+                role="current",
+                stale="false",
+                x_unit="GHz",
+                unit="deg",
+            )
+            if row["series"].rpartition(" · ")[2] != "pd/RF_OUT":
+                raise ValueError(f"{name}: expected pd/RF_OUT phase series")
+            hz = finite(row["x"]) * 1e9
+            phase_deg = finite(row["value"])
+            if abs(hz - f * 1e9) <= 1:
+                matches.append(phase_deg)
+        if len(matches) != 1:
+            raise ValueError(f"{name}: expected one target at {f} GHz")
+        near(matches[0], mixer()[str(f)]["phaseDeg"], 0.01)
 
-    grid = rows("rf-lo-rf-map")
-    near(len(grid), 9, 0)
-    for item in grid:
-        rf_depth = pi / 5 * sqrt(100 * 10 ** ((float(item["y"]) - 30) / 10))
-        expected = mixer(float(item["x"]), rf_depth)["2"]["powerW"]
-        near(float(item["value"]), 10 * log10(1000 * expected), 0.05)
-    branch = rows("times-4-phase")
-    near(len(branch), 3, 0)
-    for item in branch:
-        power = harmonic(4, float(item["x"]))["powerW"]
-        near(float(item["value"]), 10 * log10(1000 * power), 0.05)
+    def heat_cell(row):
+        require(
+            row,
+            run_status="complete",
+            stale="false",
+            metric="rf-target",
+            x_unit="deg",
+            y_unit="dBm",
+            unit="dBm",
+        )
+        return finite(row["x"]), finite(row["y"])
 
-    ap = rows("ring-all-pass-phase")
-    near(len(ap), 401, 0)
-    for item in ap:
-        h = micro(float(item["x"]), 0, 0.9, 1, 50)[0]
-        near((float(item["value"]) - degrees(phase(h)) + 180) % 360 - 180, 0, 1e-7)
-    split = rows("ring-through-drop")
-    near(len(split), 802, 0)
-    energy = {}
-    for item in split:
-        freq = float(item["x"])
-        h = micro(freq, 0, 0.9, 0.9, 50)[int("DROP" in item["reference"])]
-        w = float(item["value"])
-        near(w, abs(h) ** 2, 1e-12)
-        energy[freq] = energy.get(freq, 0) + w
-    near(len(energy), 401, 0)
-    for total in energy.values():
-        near(total, 1, 1e-12)
+    grid = index(
+        "rf-lo-rf-map",
+        ((x, y) for x in (0, 22, 45) for y in (6, 9.453442865680582, 12)),
+        heat_cell,
+    )
+    # The heatmap writes the common source/axis metadata on the first exported cell.
+    metadata = [
+        json.loads(row["conditions"]) for row in grid.values() if row["conditions"]
+    ]
+    if len(metadata) != 1:
+        raise ValueError("Expected one heatmap configuration")
+    definition = metadata[0]["definition"]
+    require(metadata[0], project="rf-lo")
+    require(
+        definition["axis"],
+        kind="parameter",
+        binding={"instancePath": ["mod"], "parameterId": "biasDeg"},
+    )
+    require(
+        definition["second"]["axis"],
+        kind="parameter",
+        binding={"instancePath": ["rf"], "parameterId": "tone1Power"},
+    )
+    require(
+        definition["analysis"],
+        id="rf-map",
+        observations=[
+            {
+                "metricId": "rf-target",
+                "target": {
+                    "kind": "port",
+                    "endpoint": {"instancePath": ["pd"], "portId": "RF_OUT"},
+                },
+            }
+        ],
+    )
+    for (bias, input_dbm), row in grid.items():
+        rf_depth = pi / 5 * sqrt(100 * 10 ** ((input_dbm - 30) / 10))
+        expected = mixer(bias, rf_depth)["2"]["powerW"]
+        near(reading(row), 10 * log10(1000 * expected), 0.05)
+
+    branch = index("times-4-phase", (0, 37, 90), lambda row: pd_x(row, "deg"))
+    for angle, row in branch.items():
+        near(reading(row), 10 * log10(1000 * harmonic(4, angle)["powerW"]), 0.05)
+
+    # Integer grid indices tolerate floating-point rounding in the exported GHz values.
+    def ring_key(row, metric, unit):
+        port = scan_port(row, metric, "GHz", unit)
+        offset_ghz = finite(row["x"])
+        tick = round(offset_ghz * 40)
+        near(offset_ghz, tick / 40, 1e-12)
+        return tick, port
+
+    ticks = range(-200, 201)
+    ap = index(
+        "ring-all-pass-phase",
+        ((t, "ap/THROUGH") for t in ticks),
+        lambda row: ring_key(row, "ring-phase", "deg"),
+    )
+    for (tick, _), row in ap.items():
+        h = micro(tick / 40, 0, 0.9, 1, 50)[0]
+        near((reading(row) - degrees(phase(h)) + 180) % 360 - 180, 0, 1e-7)
+    ports = ("ad/THROUGH", "ad/DROP")
+    split = index(
+        "ring-through-drop",
+        ((t, p) for t in ticks for p in ports),
+        lambda row: ring_key(row, "ring-power", "ratio"),
+    )
+    for tick in ticks:
+        coefficients = micro(tick / 40, 0, 0.9, 0.9, 50)
+        powers = [reading(split[tick, port]) for port in ports]
+        for measured, h in zip(powers, coefficients):
+            near(measured, abs(h) ** 2, 1e-12)
+        near(sum(powers), 1, 1e-12)
     print(
         "Verified 1225 scalar scan readings, two mixer phase readings and 401 microring energy sums."
     )
