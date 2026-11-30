@@ -338,6 +338,7 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
     {transfer.kind === 'optical' && <label>光路噪声模型<select name="noiseRole" defaultValue={transfer.noiseRole ?? ''}>
       <option value="">按插损声明或待定</option><option value="passive">无源单路径</option><option value="active">有源光路（ASE 未建模）</option>
     </select></label>}
+    {transfer.kind === 'optical' && transfer.fiber && <p>此器件表示一段光纤。色散分析取本段长度，光路预算使用整段插损。</p>}
     {transfer.kind === 'optical' && !transfer.gainDb &&
       <QuantityField name="insertionLoss" label="光插损" kinds={opticalKinds} value={transfer.insertionLossDb} parameters={parameters} minimum={0} />}
     {((transfer.kind === 'optical' && !transfer.insertionLossDb) || transfer.kind === 'wavelengthConversion') &&

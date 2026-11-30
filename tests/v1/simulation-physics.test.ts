@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { budgetValue, type BudgetMetric } from '../../src/engine/v1/budget-metric';
 import { cascadeNoise, photodetectorNoise, thermalPsd, sourceThermalPsd } from '../../src/engine/v1/link-noise';
+import { dsbResponse } from '../../src/engine/v1/dsb-dispersion';
 import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
 import { parseProjectJson } from '../../src/storage/v1/project-json';
 import { loadedResponse } from '../../src/engine/v1/receiver-response';
@@ -95,6 +96,11 @@ function physicalPoint(v: Vector): Record<string, number> {
       ] }], {instancePath:['tx'],portId:'RF_IN'},endpoint);
       return { shot:numeric(shot.currentPsd), rin:numeric(rin.currentPsd), shotOut:numeric(shot.psd), rinOut:numeric(rin.psd),
         kT:sourceThermalPsd, added:numeric(noise.addedPsd), total:numeric(noise.totalPsd), nf:numeric(noise.nfDb) };
+    }
+    case 'physical-dsb-dispersion': {
+      const point = dsbResponse(get('dispersion') * get('length'), get('wavelength'), 0);
+      assert.equal(point.firstNull.availability, 'available');
+      return { firstNull: point.firstNull.value };
     }
     case 'physical-mzm-parallel':
     case 'physical-mzm-external':

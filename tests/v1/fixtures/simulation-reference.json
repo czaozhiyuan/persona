@@ -26,6 +26,7 @@
       "kind": "relative",
       "limit": 0.000001
     },
+    "absolute-kHz-in-GHz": { "kind": "absolute", "limit": 0.000001 },
     "absolute-zero": {
       "kind": "absolute",
       "limit": 1e-12
@@ -59,6 +60,21 @@
         "nf": { "value": 27.103170729, "unit": "dB", "tolerance": "absolute-dB" }
       },
       "notes": "No extra 1/2 on DML RIN. Source term uses 290 K; only the internal 50 ohm termination contributes kB*Tdevice. No fixed 174 dB offset."
+    },
+    {
+      "id": "physical-dsb-dispersion",
+      "classification": "physical-reference",
+      "source": "#290 analytical first null with exact SI speed of light",
+      "domain": "Chirp-free small-signal DSB IM-DD, linear fiber dispersion, no optical filtering",
+      "receiver": "direct detection",
+      "constants": "SI",
+      "notes": "Length is in km; D is in ps/(nm·km). The legacy-dispersion vector retains its archive c.",
+      "inputs": {
+        "wavelength": { "value": 1550, "unit": "nm" },
+        "dispersion": { "value": 16, "unit": "ps/(nm·km)" },
+        "length": { "value": 10, "unit": "km" }
+      },
+      "expected": { "firstNull": { "value": 19.747115399, "unit": "GHz", "tolerance": "absolute-kHz-in-GHz" } }
     },
     {
       "id": "physical-mzm-parallel",

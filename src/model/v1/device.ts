@@ -23,7 +23,8 @@ export type ReceiverMode = typeof receiverModes[number];
 export type Transfer =
   | (PortPair & { kind: 'control' })
   | (PortPair & { kind: 'rf'; gainDb?: Quantity<RfValue>; nfDb?: Quantity<RfValue> })
-  | (OpticalRoute & { kind: 'optical'; insertionLossDb?: Quantity<OpticalValue>; noiseRole?: 'passive' | 'active' })
+  | (OpticalRoute & { kind: 'optical'; insertionLossDb?: Quantity<OpticalValue>; noiseRole?: 'passive' | 'active';
+    fiber?: { lengthKm: Quantity<FixedValue>; dispersion: Quantity<FixedValue> } })
   | (PortPair & { kind: 'splitter'; secondPortId: string; firstPercent?: Quantity<FixedValue>; excessLossDb?: Quantity<FixedValue> })
   | (PortPair & ChannelFilter & { kind: 'digitalTx' })
   | (PortPair & ChannelFilter & { kind: 'digitalRx'; sensitivityDbm?: Quantity<OpticalValue>; overloadDbm?: Quantity<OpticalValue> })

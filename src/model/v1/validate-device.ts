@@ -148,6 +148,10 @@ export function validateDevice(
       requireValid(!route.gainDb, `${context}: 光传输不能同时设置增益和插损`);
       validateQuantity(parameters, 'dB', route.insertionLossDb, kinds, `${context} 光插损`, 0);
     }
+    if (route.kind === 'optical' && route.fiber) {
+      validateQuantity(parameters, 'km', route.fiber.lengthKm, ['fixed'], `${context} 光纤长度`, 0);
+      validateQuantity(parameters, 'ps/(nm·km)', route.fiber.dispersion, ['fixed'], `${context} 色散系数`);
+    }
     if (route.kind === 'rf' && route.nfDb !== undefined) validateQuantity(parameters, 'dB', route.nfDb, kinds, `${context} NF`);
     if (route.kind === 'dml') {
       if (route.modulationSlope) validateQuantity(parameters, 'W/V', route.modulationSlope, ['fixed', 'rfCurve'], `${context} K(f)`, 0);
