@@ -355,6 +355,11 @@ export function FigurePlot({
               .map(({ result }, i) => selected.names[i] + ' ' + resultText(result) + ' ' + result.unit)
               .join(' · ')}
           </p>
+          {active.results[0]?.result.phaseContributions && <details>
+            <summary>相噪分项（dBc/Hz）</summary>
+            {active.results[0].result.phaseContributions.map((t,i) => <p key={i}>{t.plane} · {t.method} · {t.status === 'ok' ? formatNumber(t.value) : t.status === 'log-zero' ? '−∞' : t.reason}
+              {t.inputPowerDbm !== undefined && ' · 输入 ' + formatNumber(t.inputPowerDbm) + ' dBm'}{t.nfDb !== undefined && ' · NF ' + formatNumber(t.nfDb) + ' dB'}</p>)}
+          </details>}
           <details>
             <summary>数值表（{selected.task.points.length} 点）</summary>
             <table>

@@ -10,13 +10,14 @@ import { simulationFailure } from './simulation-physics';
 import { maxSweepReadings, sweepValues, type SweepSampling } from './sweep-sampling';
 
 export const sweepExcitations = {
+  offsetHz: { name: '频偏 Δf', unit: 'Hz' },
   frequencyGHz: { name: '频率', unit: 'GHz' },
   inputPowerDbm: { name: 'RF 输入功率', unit: 'dBm' },
   opticalPowerDbm: { name: '光源功率', unit: 'dBm' },
 } as const;
 export type SweepAxis =
   | { kind: 'parameter'; binding: ParameterBinding }
-  | { kind: 'excitation'; id: 'frequencyGHz' | 'inputPowerDbm' }
+  | { kind: 'excitation'; id: 'frequencyGHz' | 'inputPowerDbm' | 'offsetHz' }
   | { kind: 'excitation'; id: 'opticalPowerDbm'; endpoint: EndpointRef; channelId?: OpticalSource['channelId'] };
 export type SweepDefinition = { analysis: AnalysisConfiguration; axis: SweepAxis; sampling: SweepSampling };
 type SweepPoint = ReturnType<typeof solveAnalysisPoint> & { x: number };
@@ -66,6 +67,7 @@ function prepareSweep(project: Project, { analysis, axis }: SweepDefinition) {
   } else {
     const metadata = sweepExcitations[axis.id];
     if (!metadata) throw new Error('分析激励未注册。');
+    if (axis.id === 'offsetHz' && model.id !== 'ssb-phase') throw new Error('频偏扫描需要 SSB 相噪模型。');
     unit = metadata.unit;
     if (axis.id === 'opticalPowerDbm') {
       const matches = (analysis.excitation?.opticalSources ?? []).flatMap((s, i) =>
@@ -85,6 +87,7 @@ function prepareSweep(project: Project, { analysis, axis }: SweepDefinition) {
     let pointConfig = config;
     if (axis.kind === 'excitation') {
       if (axis.id === 'frequencyGHz') pointConfig = { ...config, frequencyGHz: x };
+      else if (axis.id === 'offsetHz') pointConfig = { ...config, offsetHz: x };
       else if (axis.id === 'inputPowerDbm') pointConfig = { ...config, excitation: { ...config.excitation, inputPowerDbm: x } };
       else pointConfig = { ...config, excitation: { ...config.excitation,
         opticalSources: config.excitation!.opticalSources!.map((s, i) => i === opticalIndex ? { ...s, powerDbm: x } : s) } };

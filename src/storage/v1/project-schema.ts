@@ -195,10 +195,17 @@ const analysisFields = { ...identity, modelId: text, modelVersion: text, observa
     port: shape({ kind: oneOf('port'), endpoint }),
   }),
 })) };
-const figureFields = { axis: oneOf('parameter', 'frequencyGHz', 'inputPowerDbm', 'opticalPowerDbm'),
+const figureFields = { axis: oneOf('parameter', 'frequencyGHz', 'inputPowerDbm', 'opticalPowerDbm', 'offsetHz'),
   grid: oneOf('linear-count', 'linear-step', 'log-count', 'log-ratio', 'list'), start: text, stop: text,
   spacing: text, list: text, scale: oneOf('linear', 'log'), auto: boolean, hiddenMetrics: list(text) };
+const phasePoints = list(shape({}, { offsetHz: number, dbcHz: number }));
+const phaseInput = (kinds: string[]) => shape({ kind: oneOf(...kinds) }, { points: phasePoints });
+const phaseNoise = shape({ domain: oneOf('independent', 'correlated', 'multiple', 'conversion', 'nonlinear'),
+  source: phaseInput(['unknown', 'ideal', 'thermal', 'measured']),
+  stages: list(shape({ input: endpoint, output: endpoint, noise: phaseInput(['unknown', 'ideal', 'white', 'measured']) })),
+}, { measuredTotal: phasePoints, opticalWhiteProjection: boolean });
 const analysisInputs = {
+  offsetHz: number, phaseNoise,
   scanParameters: list(shape({ instancePath, parameterId: text })), frequencyGHz: number, customWavelengthNm: number,
   excitation: shape({}, { inputPowerDbm: number, noiseBandwidthHz: number, measurementNoisePsd: number, opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
 };

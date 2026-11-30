@@ -10,6 +10,8 @@ export function remapAnalysisReferences(config: AnalysisConfiguration, path: Pat
   parameter = (ref: ParameterBinding): ParameterBinding => ({ ...ref, instancePath: path(ref.instancePath) }),
   link = (id: string) => id): AnalysisConfiguration {
   return { ...config,
+    ...(config.phaseNoise && { phaseNoise: { ...config.phaseNoise, stages: config.phaseNoise.stages.map(s =>
+      ({ ...s, input: endpoint(s.input), output: endpoint(s.output) })) } }),
     observations: config.observations.map(({ metricId, target }) => ({ metricId, target: target.kind === 'port'
       ? { kind: 'port', endpoint: endpoint(target.endpoint) }
       : { ...target, linkId: link(target.linkId), ...(target.endpoint && { endpoint: endpoint(target.endpoint) }) } })),
