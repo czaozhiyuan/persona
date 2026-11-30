@@ -91,8 +91,7 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
     const link = project.namedLinks?.find(l => l.id === linkId), cfg = settings.phaseNoise ?? defaultPhase;
     if (!link?.from || !link.to) return () => fail('缺少完整命名 RF 链路。');
     const { frequencyGHz, offsetHz } = settings;
-    if (frequencyGHz === undefined || offsetHz === undefined || excitation.inputPowerDbm === undefined)
-      return () => fail('请设置 RF 载频、频偏及加载输入载波功率。');
+    if (frequencyGHz === undefined || offsetHz === undefined) return () => fail('请设置 RF 载频和频偏。');
     if (!Number.isFinite(offsetHz) || offsetHz <= 0 || frequencyGHz <= 0) return () => fail('频偏和 RF 载频须为正数。', 'outside-domain');
     if (cfg.domain !== 'independent') return () => fail(phaseDomains[cfg.domain], 'unsupported');
     const path = calculator.resolveNamedLink(link, excitation);
@@ -103,11 +102,13 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
     if (point.kind === 'unresolved') return () => fail(point.pathIssue.reason, point.pathIssue.status === 'invalid_frequency' ? 'outside-domain' : 'unsupported');
     const overdrive = point.kind === 'rf' ? point.stages.some(s => s.rating?.status === 'above_max')
       : point.rfStages.some(s => s.rating?.status === 'above_max') || point.segments.some(s => s.inputRating?.status === 'above_max');
-    if (overdrive) return () => fail('载波超出器件额定输入范围。', 'outside-domain');
+    const hasDrive = excitation.inputPowerDbm !== undefined;
+    if (hasDrive && overdrive) return () => fail('载波超出器件额定输入范围。', 'outside-domain');
     if (point.kind === 'conversion') {
-      const limit = point.noise?.limits[0];
-      if (limit) return () => fail(limit.reason, limit.failure);
       if (!point.segments.length || point.diagnostics.some(d => d.code === 'incomplete_conversion')) return () => fail('需要完整的同频 RF 输入输出转换段。', 'unsupported');
+      const correlation = point.noise?.limits.find(l => l.failure === 'unsupported');
+      if (correlation) return () => fail(correlation.reason, correlation.failure);
+      if (hasDrive && point.segments.some(s => s.extrapolated)) return () => fail('调制超出小信号范围。', 'outside-domain');
     }
     if (point.gainDb.availability === 'available' && point.gainDb.value === -Infinity) return () => fail('加载输出无载波。', 'outside-domain');
     const stages = phaseStagePlanes(path.trace);
@@ -116,13 +117,16 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
       return id => id === 'phase-total' ? { ...total, phaseContributions: [contribution(label(link.to!), '实测输出总 SSB PM', total)] }
         : fail('实测总相噪无法分解为独立分项。', 'unsupported');
     }
-    const bindings = new Map(cfg.stages.map(s => [phaseStageKey(s), s.noise]));
-    if (bindings.size !== cfg.stages.length) return () => fail('同一器件参考面有多个相噪输入。', 'unsupported');
-    if (cfg.stages.some(s => !stages.some(t => phaseStageKey(s) === phaseStageKey(t))))
-      return () => fail('器件参考面已不属于当前链路，请重新选择。');
-    const pin = budgetValue('dBm', excitation.inputPowerDbm);
+    const pin = excitation.inputPowerDbm === undefined ? unavailable('dBm', '缺少加载输入载波功率。') : budgetValue('dBm', excitation.inputPowerDbm);
     const source = localTerm(cfg.source, offsetHz, pin);
     const terms = [contribution(label(link.from), methods[cfg.source.kind], source, pin)];
+    const limit = point.kind === 'conversion' ? point.noise?.limits[0] : undefined;
+    let blocked = pin.availability === 'unavailable' ? pin : limit && fail(limit.reason, limit.failure);
+    const bindings = new Map(cfg.stages.map(s => [phaseStageKey(s), s.noise]));
+    if (bindings.size !== cfg.stages.length) blocked = fail('同一器件参考面有多个相噪输入。', 'unsupported');
+    else if (cfg.stages.some(s => !stages.some(t => phaseStageKey(s) === phaseStageKey(t))))
+      blocked = fail('器件参考面已不属于当前链路，请重新选择。');
+    if (blocked) return id => ({ ...(id === 'phase-source' ? source : blocked), phaseContributions: terms });
     let added: BudgetMetric = zero(), whiteOnly = cfg.source.kind === 'thermal';
     for (const s of stages) {
       const input = bindings.get(phaseStageKey(s)) ?? { kind: 'unknown' };

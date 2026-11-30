@@ -151,7 +151,7 @@ export const analysisModels: readonly AnalysisModel[] = [{
   parameters: listAnalysisParameters, prepare: preparePhaseNoise,
   results: [metric('phase-total', '总 SSB PM', 'dBc/Hz', phaseDomain, 'RF', phasePlane),
     metric('phase-added', 'DUT 新增 SSB PM', 'dBc/Hz', phaseDomain, 'RF', phasePlane),
-    metric('phase-source', '输入源 SSB PM', 'dBc/Hz', phaseDomain, 'RF', phasePlane),
+    metric('phase-source', '输入源 SSB PM', 'dBc/Hz', phaseDomain, 'RF', { ...phasePlane, plane: '相对于加载 RF 输入源载波' }),
     metric('phase-am-pm', '总白噪声 AM+PM / 载波', 'dB/Hz', '含标准源热噪声，等分 AM/PM 估计', 'RF', phasePlane)],
 }];
 

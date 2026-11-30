@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
 import { createAnalysisSweepRunner } from '../../src/engine/v1/analysis-sweep';
+import { builtInDefinitions } from '../../src/library/v1/built-in';
 import { defaultPhase } from '../../src/engine/v1/phase-noise';
 import type { AnalysisConfiguration, PhaseInput, PhaseSettings } from '../../src/model/v1/analysis';
 import type { ComponentDefinition, Project } from '../../src/model/v1/types';
@@ -86,4 +88,39 @@ test('an output measurement can stand alone; white estimates require their local
   near(value(run(incomplete, { ...cfg, phaseNoise: { ...cfg.phaseNoise!, measuredTotal: known(-128).points } })[0]), -128);
   const duplicate = config({ ...thermal, stages: [stage('first', white), stage('first', ideal)] });
   assert.equal(run(project(), duplicate)[0].status, 'unsupported');
+});
+
+test('a missing MZM Vπ preserves direct measurements at both RF planes without validating extrapolated PM', () => {
+  const p = parseProjectJson(readFileSync(new URL('../../examples/v1-mzm-dml.json', import.meta.url), 'utf8'));
+  const fiber = builtInDefinitions.find(d => d.id === 'library-fiber') as ComponentDefinition;
+  const complete: Project = { ...p, componentDefinitions: [...p.componentDefinitions, fiber],
+    moduleDefinitions: p.moduleDefinitions.map(m => m.id !== p.rootModuleDefinitionId ? m : { ...m,
+      instances: [...m.instances, { id:'fiber', name:'10 km', definitionId:fiber.id, parameterOverrides:{lengthKm:{kind:'fixed',value:10}} }],
+      connections:[...m.connections!.map(c => c.id === 'mzm-pd' ? { ...c, to:{instanceId:'fiber',portId:'OPT_IN'} } : c),
+        { id:'fiber-pd', from:{instanceId:'fiber',portId:'OPT_OUT'}, to:{instanceId:'pd1',portId:'OPT_IN'} }] }) };
+  const incomplete = parseProjectJson(serializeProjectJson({ ...complete, componentDefinitions: complete.componentDefinitions.map(d =>
+    d.id === 'library-mzm' ? { ...d, parameters:d.parameters?.map(param => param.id === 'vPi' ? {...param,defaultValue:undefined} : param) } : d) }));
+  const cfg = config({ ...defaultPhase, source:known(-130), opticalWhiteProjection:true, stages:[
+    {input:ref('mzm','RF_IN'),output:ref('pd1','RF_OUT'),noise:white}] });
+  cfg.observations=cfg.observations.map(o => ({...o,target:{kind:'link',linkId:'mzm-link'}}));
+  cfg.excitation={inputPowerDbm:-20};
+  const total = { ...cfg, phaseNoise:{...defaultPhase, measuredTotal:known(-126).points} };
+  for (const sample of [complete,incomplete]) {
+    const r=run(sample,total);
+    near(value(r[0]),-126);
+    assert.match(r[0].phaseContributions![0].plane,/pd1:RF_OUT/);
+    assert.match(r[0].phaseContributions![0].method,/实测输出总/);
+    assert.ok(r.slice(1).every(item=>item.status==='unsupported'));
+  }
+  const [combined,added,source] = run(incomplete,cfg);
+  near(value(source),-130); assert.match(source.phaseContributions![0].plane,/mzm:RF_IN/);
+  assert.match(source.reference.plane,/加载 RF 输入源/);
+  for (const r of [combined,added]) { assert.equal(r.status,'missing');assert.match(r.reason,/Vπ/); }
+  const withoutDrive = run(incomplete,{...cfg,excitation:{}});
+  near(value(withoutDrive[2]),-130);assert.equal(withoutDrive[1].status,'missing');
+  near(value(run(incomplete,{...total,excitation:{}})[0]),-126);
+  const unsupported = run(incomplete,{...total,phaseNoise:{...total.phaseNoise!,domain:'conversion'}});
+  assert.equal(unsupported[0].status,'unsupported');
+  assert.equal(run(incomplete,{...total,offsetHz:10})[0].status,'outside-domain');
+  assert.equal(run(complete,{...total,excitation:{inputPowerDbm:20}})[0].status,'outside-domain');
 });
