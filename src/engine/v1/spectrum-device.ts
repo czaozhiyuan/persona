@@ -29,7 +29,7 @@ export type SpectrumDeviceModel = {
   evaluate(context: DeviceEvaluation): ReadonlyMap<string, DeviceSignal>;
 };
 export type SourceSignal = { endpoint: EndpointRef; signal: DeviceSignal };
-export const spectrumCatalogVersion = 'device-spectrum/3';
+export const spectrumCatalogVersion = 'device-spectrum/4';
 export const explicitSpectrumSource: SpectrumDeviceModel = {
   id:'explicit-output-source', version:'1',
   matches: ({definition}, sources) => sources.size > 0 &&

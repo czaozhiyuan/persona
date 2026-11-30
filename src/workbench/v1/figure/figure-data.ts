@@ -135,7 +135,7 @@ export function observation(metric: ResultMetadata, modelId: string, linkId: str
   return {
     metricId: metric.id,
     target:
-      modelId === 'optical-port' || modelId === 'modulator-field'
+      modelId === 'optical-port' || modelId === 'modulator-field' || modelId === 'microring'
         ? { kind: 'port' as const, endpoint: endpoint ?? { instancePath: [], portId: '' } }
         : { kind: 'link' as const, linkId, ...((metric.portType === 'OPTICAL' || isLocalDistortion(metric.id)) && { endpoint }) },
   };

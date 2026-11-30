@@ -63,6 +63,14 @@ const armResponse = (index: number) => [
 const vPi = { ...numeric('vPi', '单臂半波电压 Vπ', 'V', {min:Number.MIN_VALUE}), valueKind:'rfValue' as const, defaultValue:fixed(5) };
 const modulatorLoss = { ...numeric('intrinsicLoss', '最大透过状态光插损', 'dB', {min:0}), valueKind:'opticalValue' as const, defaultValue:fixed(3) };
 const wavelength = scalar('wavelength', '参考波长 λ₀', 'nm', 1550, Number.MIN_VALUE);
+const fieldRatio = (id: string, name: string, value: number) => ({
+  ...numeric(id, name, 'ratio', { min: 0, max: 1 }), defaultValue: fixed(value),
+});
+const ringParameters = [scalar('wavelength', '参考谐振波长 λ₀', 'nm', 1550, Number.MIN_VALUE),
+  scalar('fsr', '局部自由光谱范围 FSR', 'GHz', 100, Number.MIN_VALUE),
+  scalar('tuning', '静态谐振频移', 'GHz', 0),
+  fieldRatio('r1', '输入耦合器场自耦系数 r₁', 0.98), fieldRatio('a', '单圈场透射率 a', 0.98)];
+const ringPorts = [port('IN', '输入 IN', 'OPTICAL', 'in'), port('THROUGH', '直通 THROUGH', 'OPTICAL', 'out')];
 
 export const blankComponentId = 'library-empty-component';
 export const blankModuleId = 'library-empty-module';
@@ -112,6 +120,10 @@ export const builtInDefinitions = [
       port('OUT_A', '直通 A / 交叉 B (+j)', 'OPTICAL', 'out'), port('OUT_B', '交叉 A (+j) / 直通 B', 'OPTICAL', 'out')],
     parameters: [splitRatio, excessLoss],
   },
+  { kind: 'component', id: 'library-ring-all-pass', name: '全通微环', fieldModel: 'ring-all-pass', ports: ringPorts, parameters: ringParameters },
+  { kind: 'component', id: 'library-ring-add-drop', name: '上下路微环', fieldModel: 'ring-add-drop',
+    ports: [...ringPorts, port('ADD', '上路 ADD', 'OPTICAL', 'in'), port('DROP', '下路 DROP', 'OPTICAL', 'out')],
+    parameters: [...ringParameters, fieldRatio('r2', '上下路耦合器场自耦系数 r₂', 0.98)] },
   { kind: 'component', id: 'library-optical-phase', name: '光相移器', fieldModel: 'phase', ports: opticalPorts,
     parameters: [scalar('phase', '场相移', 'deg', 0)],
     transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', insertionLossDb: fixed(0) }] },
