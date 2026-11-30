@@ -294,7 +294,10 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     if (!model) return;
     edit({
       ...cfg,
-      observations: ids.map((id) => observation(model.results.find((m) => m.id === id)!, cfg.modelId, nextLink, at)),
+      observations: ids.map((id) => {
+        const existing = nextLink === linkId && cfg.observations.find(item => item.metricId === id);
+        return existing || observation(model.results.find(m => m.id === id)!, cfg.modelId, nextLink, at);
+      }),
     });
   }
   function save() {
@@ -500,17 +503,17 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           </label>
         ))}
       </fieldset>
-      {(!linked || model?.results.some((m) => m.portType === 'OPTICAL' && metricIds.includes(m.id))) && (
-        <div className="figure-tools">
-          <EndpointSelect
-            label="观测光端口"
-            items={options.opticalEndpoints}
-            current={endpoint}
-            onChange={(ref) => setMetrics(metricIds, ref)}
-          />
-          {endpoint && <button onClick={() => locate(endpoint)}>在框图定位端口</button>}
-        </div>
-      )}
+      {cfg.observations.map((o, index) => {
+        const metric = model?.results.find(m => m.id === o.metricId);
+        if (metric?.portType !== 'OPTICAL') return null;
+        const target = o.target.endpoint;
+        return <div className="figure-tools" key={o.metricId}>
+          <EndpointSelect label={'观测光端口 · ' + metric.name} items={options.opticalEndpoints} current={target}
+            onChange={ref => edit({...cfg, observations: cfg.observations.map((item, i) =>
+              i === index ? observation(metric, cfg.modelId, linkId, ref) : item)})}/>
+          {target && <button onClick={() => locate(target)}>在框图定位端口</button>}
+        </div>;
+      })}
       <div className="figure-fields">
         <label>
           采样方式
