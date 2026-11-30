@@ -23,7 +23,7 @@ test('factory templates use the confirmed component, module and enclosure symbol
   assert.deepEqual(icons, {
     'library-rf-gain': 'amplifier', 'library-rf-stage': 'module', 'library-optical-source': 'multiWavelengthSource',
     'library-empty-component': 'component', 'library-empty-module': 'module', 'library-empty-enclosure': 'enclosure',
-    'library-laser': 'laser', 'library-dml': 'dml', 'library-mzm': 'mzm', 'library-pd': 'photodiode',
+    'library-laser': 'laser', 'library-dml': 'dml', 'library-mzm': 'mzm', 'library-pm': 'component', 'library-pd': 'photodiode',
     'library-optical-switch': 'opticalSwitch', 'library-optical-attenuator': 'opticalAttenuator', 'library-fiber': 'component',
     'library-field-coupler': 'component', 'library-optical-phase': 'component', 'library-optical-delay': 'component',
     'library-ring-all-pass': 'component', 'library-ring-add-drop': 'component',

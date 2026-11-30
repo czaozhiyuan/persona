@@ -50,6 +50,18 @@ export function rfToneParameters(index: number) {
 
 const splitRatio = { ...numeric('firstPercent', '直通功率比例', '%', { min: 0, max: 100 }), defaultValue: fixed(50) };
 const excessLoss = scalar('excessLoss', '额外插损', 'dB', 0, 0);
+const fieldLimits = [
+  scalar('sidebandOrder', '最大调制展开阶数', 'ratio', 16, 0),
+  scalar('fieldBandwidth', '内部求解半带宽', 'GHz', 1000, 0),
+  scalar('fieldLines', '每个模式最大谱线数', 'ratio', 8192, 1),
+  scalar('fieldError', '场残差功率上限', 'W', 1e-12, 0),
+];
+const armResponse = (index: number) => [
+  { ...scalar('response' + index, '臂 ' + index + ' 电驱幅频响应', 'dB', 0), valueKind: 'rfValue' as const },
+  { ...scalar('phase' + index, '臂 ' + index + ' 电驱相频响应', 'deg', 0), valueKind: 'rfValue' as const },
+];
+const vPi = { ...numeric('vPi', '单臂半波电压 Vπ', 'V', {min:Number.MIN_VALUE}), valueKind:'rfValue' as const, defaultValue:fixed(5) };
+const modulatorLoss = { ...numeric('intrinsicLoss', '最大透过状态光插损', 'dB', {min:0}), valueKind:'opticalValue' as const, defaultValue:fixed(3) };
 const wavelength = scalar('wavelength', '参考波长 λ₀', 'nm', 1550, Number.MIN_VALUE);
 const rfPhase = { ...numeric('rfPhase', '正频率传输相位（展开角度，缺省零相位）', 'deg'), valueKind: 'rfValue' } as const;
 const fieldRatio = (id: string, name: string, value: number) => ({
@@ -152,14 +164,25 @@ export const builtInDefinitions = [
       currentDrive: parameter('currentDrive') }],
   },
   {
-    kind: 'component', id: 'library-mzm', iconKey: 'mzm', name: '光调制器（MZM）',
-    ports: [port('RF_IN', '射频输入', 'RF', 'in'), port('LASER_IN', '激光输入', 'OPTICAL', 'in'), port('OPT_OUT', '光输出', 'OPTICAL', 'out'), fiveVoltInput],
-    parameters: [{ ...numeric('intrinsicLoss', '最大透过状态光插损', 'dB', { min: 0 }), valueKind: 'opticalValue', defaultValue: fixed(3) },
-      { ...numeric('vPi', 'RF 半波电压 Vπ（须大于零）', 'V'), valueKind: 'rfValue', defaultValue: fixed(5) },
-      { ...numeric('biasDeg', '偏置相位 φ', 'deg'), defaultValue: fixed(90) }],
+    kind: 'component', id: 'library-mzm', iconKey: 'mzm', name: '光调制器（MZM）', fieldModel:'mzm',
+    ports: [port('RF_IN', '单臂 / 差分驱动', 'RF', 'in'), port('LASER_IN', '激光输入', 'OPTICAL', 'in'), port('OPT_OUT', '光输出', 'OPTICAL', 'out'), fiveVoltInput,
+      port('RF1', '独立臂 1', 'RF', 'in'), port('RF2', '独立臂 2', 'RF', 'in')],
+    parameters: [modulatorLoss, vPi, scalar('biasDeg', '臂间偏置 φ₁ − φ₂', 'deg', 90),
+      { id:'driveMode', name:'电极驱动方式', kind:'enum', options:['单臂','差分推挽','双臂独立'], defaultValue:'差分推挽', overridable:true },
+      scalar('commonBias', '臂 2 静态相位', 'deg', 0),
+      { ...numeric('vPi2', '臂 2 半波电压（留空随 Vπ）', 'V'), valueKind:'rfValue' },
+      numeric('extinction', '消光比（留空为平衡双臂）', 'dB', {min:0}),
+      scalar('impedance','RF_IN 加载参考阻抗','ohm',50,Number.MIN_VALUE),
+      scalar('impedance1','RF1 加载参考阻抗','ohm',50,Number.MIN_VALUE),
+      scalar('impedance2','RF2 加载参考阻抗','ohm',50,Number.MIN_VALUE),
+      ...armResponse(1), ...armResponse(2), ...fieldLimits],
     transfers: [{ kind: 'eo', fromPortId: 'RF_IN', toPortId: 'OPT_OUT', supplyPortId: 'LASER_IN',
       insertionLossDb: parameter('intrinsicLoss'), vPi: parameter('vPi'), biasDeg: parameter('biasDeg') }],
   },
+  { kind:'component', id:'library-pm', name:'相位调制器（PM）', fieldModel:'pm',
+    ports:[...opticalPorts, port('RF_IN','射频驱动','RF','in')],
+    parameters:[modulatorLoss,vPi,scalar('biasDeg','静态相位','deg',0),
+      scalar('impedance','RF_IN 加载参考阻抗','ohm',50,Number.MIN_VALUE),...armResponse(1),...fieldLimits] },
   {
     kind: 'component', id: 'library-pd', iconKey: 'photodiode', name: '光电探测器（PD）', fieldModel: 'square-law-pd',
     ports: [port('OPT_IN', '光输入', 'OPTICAL', 'in'), port('RF_OUT', '射频输出', 'RF', 'out'), fiveVoltInput],

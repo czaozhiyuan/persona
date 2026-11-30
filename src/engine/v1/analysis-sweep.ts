@@ -4,7 +4,10 @@ import type { OpticalSource } from '../../model/v1/topology';
 import type { EndpointRef, Project } from '../../model/v1/types';
 import type { ProjectStore } from '../../state/v1/project-store';
 import { analysisModels, observationMetadata, opticalSourceProblem, solveAnalysisPoint } from './analysis-model';
-import { analysisInputs } from './analysis-parameters';
+import { analysisInputs, analysisPointSnapshot } from './analysis-parameters';
+import { createSpectrumJobs, type SpectrumWorkerFactory } from '../../state/v1/spectrum-jobs';
+import { fieldAnalysisId, fieldRequest } from './field-reading';
+import type { SpectrumRun } from './spectrum-device';
 import { resolveHierarchy } from './hierarchy';
 import { simulationFailure } from './simulation-physics';
 import { maxSweepReadings, sweepValues, type SweepSampling } from './sweep-sampling';
@@ -82,6 +85,8 @@ export function prepareSweep(project: Project, { analysis, axis, second }: Sweep
       unit = owner.parameter.unit;
       affected = affectedBindings(project, effective);
     } else {
+      if (model!.id===fieldAnalysisId && axis.id!=='frequencyGHz')
+        throw new Error('复光场激励由接线器件提供，请选择该器件的实际参数。');
       const metadata = sweepExcitations[axis.id];
       if (!metadata) throw new Error('分析激励未注册。');
       if (axis.id === 'offsetHz' && model!.id !== 'ssb-phase') throw new Error('频偏扫描需要 SSB 相噪模型。');
@@ -124,7 +129,7 @@ export function prepareSweep(project: Project, { analysis, axis, second }: Sweep
   for (const binding of scanParameters ?? [])
     if (!find(binding)?.scannable) throw new Error('扫描配置含无法直接控制的参数：' + JSON.stringify(binding));
   const config = { ...analysis, scanParameters };
-  function evaluate(x: number, y?: number): SweepPoint {
+  function pointInputs(x: number, y?: number) {
     let pointConfig = config;
     const overrides: PointOverride[] = [];
     for (const [index, dimension] of dimensions.entries()) {
@@ -139,18 +144,22 @@ export function prepareSweep(project: Project, { analysis, axis, second }: Sweep
           opticalSources: pointConfig.excitation!.opticalSources!.map((s, i) => i === opticalIndex ? { ...s, powerDbm: value } : s) } };
       }
     }
-    const point = solveAnalysisPoint(project, pointConfig, overrides);
+    return {pointConfig,overrides};
+  }
+  function evaluate(x: number, y?: number, fieldRun?: SpectrumRun): SweepPoint {
+    const {pointConfig,overrides}=pointInputs(x,y);
+    const point = solveAnalysisPoint(project, pointConfig, overrides,fieldRun);
     if (!point.results.length && point.diagnostics.length) {
       const { status, reason } = point.diagnostics[0];
       point.results = analysis.observations.map((observation, i) => ({ observation, result: simulationFailure(metrics[i], status, reason) }));
     }
     return { x, ...(y !== undefined && { y }), ...point };
   }
-  return { control: freezeData(horizontal), secondControl: vertical && freezeData(vertical), evaluate };
+  return { control: freezeData(horizontal), secondControl: vertical && freezeData(vertical), evaluate, pointInputs };
 }
 
 /** This adapter only reads immutable project snapshots. Selection changes do not invalidate a task. */
-export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot' | 'subscribe'>) {
+export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot' | 'subscribe'>, makeFieldWorker?: SpectrumWorkerFactory) {
   let project = store.getSnapshot().project;
   let revision = 0, serial = 0;
   let disposed = false;
@@ -172,13 +181,16 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
     if (total * definition.analysis.observations.length > maxSweepReadings)
       throw new Error(`采样点数与指标数的乘积最多为 ${maxSweepReadings}。`);
     const input = freezeData({ project: analysisInputs(project), definition: structuredClone(definition), revision });
-    const { control, secondControl, evaluate } = prepareSweep(input.project, input.definition);
+    const { control, secondControl, evaluate, pointInputs } = prepareSweep(input.project, input.definition);
     invalidate?.();
     const taskId = ++serial;
     const points: SweepPoint[] = [];
     let status: SweepStatus = 'running';
     let failure: string | undefined;
-    invalidate = () => { status = 'stale'; };
+    let fieldSnapshot: Project=input.project;
+    const jobs = makeFieldWorker && definition.analysis.modelId===fieldAnalysisId
+      ? createSpectrumJobs(()=>fieldSnapshot,makeFieldWorker) : undefined;
+    invalidate = () => { status = 'stale'; jobs?.cancel(); };
     async function run() {
       try {
         let i = 0;
@@ -187,7 +199,20 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
           await new Promise<void>(resolve => setTimeout(resolve, 0));
           const started = performance.now();
           while (i < total && status === 'running') {
-            points.push(evaluate(xs[i % xs.length], ys?.[Math.floor(i / xs.length)]));
+            const x=xs[i % xs.length], y=ys?.[Math.floor(i / xs.length)];
+            let fieldRun: SpectrumRun | undefined;
+            if (jobs) {
+              const {pointConfig,overrides}=pointInputs(x,y);
+              const point=analysisPointSnapshot(input.project,overrides);
+              if (!point.diagnostics.length) {
+                fieldSnapshot=point.snapshot;
+                const reply=await jobs.run(fieldRequest(pointConfig));
+                if (status!=='running') return;
+                if (reply.status!=='done') throw Error(reply.status==='failed' ? reply.reason : '频谱任务取消。');
+                fieldRun=reply.result;
+              }
+            }
+            points.push(evaluate(x,y,fieldRun));
             i++;
             onProgress?.({ taskId, completed: i, total });
             if (performance.now() - started >= 10) break;
@@ -203,7 +228,7 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
     }
     const task = { taskId, input, control, secondControl, grid, total, done: run(),
       get status(): SweepStatus { return status; }, get points(): readonly SweepPoint[] { return points; },
-      get failure() { return failure; }, cancel() { if (status === 'running') status = 'cancelled'; } };
+      get failure() { return failure; }, cancel() { if (status === 'running') { status = 'cancelled'; jobs?.cancel(); } } };
     current = task;
     return task;
   }

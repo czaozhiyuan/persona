@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analysisModels, isLocalDistortion } from '../../../engine/v1/analysis-model';
+import { fieldAnalysisId } from '../../../engine/v1/field-reading';
+import SpectrumWorker from '../../../engine/v1/spectrum.worker?worker&inline';
 import { createAnalysisSweepRunner, prepareSweep, maxGridPoints, sweepExcitations } from '../../../engine/v1/analysis-sweep';
 import { maxSweepReadings, sweepValues } from '../../../engine/v1/sweep-sampling';
 import { invalidRingPort, isRing, readRing, ringFigureOffsets, ringPortRoles, ringScanOffsets, ringUndersampled } from '../../../engine/v1/microring';
@@ -111,7 +113,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           continue;
         }
         setComparisonStatus('正在按快照重算对比曲线…');
-        replay = createAnalysisSweepRunner(createProjectStore(capture.project));
+        replay = createAnalysisSweepRunner(createProjectStore(capture.project), () => new SpectrumWorker());
         const task = replay.start(prepared.definition);
         replayTask.current = task;
         await task.done;
@@ -141,7 +143,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const active = useRef<SweepTask>(undefined);
   const restore = useRef(!!stored);
   useEffect(() => {
-    runner.current = createAnalysisSweepRunner(store);
+    runner.current = createAnalysisSweepRunner(store, () => new SpectrumWorker());
     return () => {
       active.current = undefined;
       runner.current?.dispose();
@@ -336,7 +338,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         figure: { ...f, second: undefined, axis: 'frequencyGHz', grid: 'list', scale: 'linear', list: preset?.status === 'ok' ? preset.value.join(', ') : '0' } });
       return;
     }
-    const local = m.id === 'optical-port';
+    const field = m.id === fieldAnalysisId;
+    const local = m.id === 'optical-port' || field;
     const selected = local ? (endpoint ?? options.opticalEndpoints[0]?.value) : linkOpticalPort(options, link);
     const src = source ?? (options.opticalSources[0] && { endpoint: options.opticalSources[0].value });
     edit({
@@ -345,8 +348,9 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
       modelVersion: m.version,
       ...(m.id === 'ssb-phase' ? { offsetHz: cfg.offsetHz ?? 1000, figure: { ...f, second: undefined, axis: 'offsetHz', grid: 'list', list: '100, 1000, 10000' } }
         : f.axis === 'offsetHz' || f.second?.axis === 'offsetHz' ? { figure: { ...f, second: undefined, axis: 'frequencyGHz', grid: 'linear-count', start: '0', stop: '10', spacing: '11' } } : {}),
+      ...(field && { figure:{...f,axis:'frequencyGHz' as const,second:undefined}, scanParameters:undefined }),
       observations: [observation(m.results[0], m.id, linkId, selected)],
-      excitation: local
+      excitation: field ? {} : local
         ? { ...cfg.excitation, opticalSources: src ? [src] : [] }
         : { ...cfg.excitation, inputPowerDbm: cfg.excitation?.inputPowerDbm ?? 0 },
     });
@@ -398,7 +402,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               </option>
             )}
             <optgroup label="分析激励">
-              {Object.entries(sweepExcitations).filter(([id]) => microring ? id === 'frequencyGHz' : id !== 'offsetHz' || model?.id === 'ssb-phase').map(([id, x]) => (
+              {Object.entries(sweepExcitations).filter(([id]) => microring || model?.id === fieldAnalysisId ? id === 'frequencyGHz' : id !== 'offsetHz' || model?.id === 'ssb-phase').map(([id, x]) => (
                 <option key={id} value={id}>
                   {microring ? '相对参考谐振的光频偏' : x.name} ({x.unit})
                 </option>
@@ -534,10 +538,12 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               onChange={(e) => edit({ ...cfg, customWavelengthNm: e.target.value === '' ? undefined : Number(e.target.value) })} />
           </label>
         )}
+        {cfg.modelId===fieldAnalysisId && <label>观察拍频 (GHz)<input type="number" step="any" min="0"
+          value={cfg.frequencyGHz ?? ''} onChange={e=>edit({...cfg,frequencyGHz:e.target.value==='' ? undefined : e.target.valueAsNumber})}/></label>}
         {microring && <label>相对参考谐振的光频偏 (GHz)
           <input type="number" step="any" value={cfg.frequencyGHz ?? ''} onChange={e => edit({ ...cfg,
             frequencyGHz: e.target.value === '' ? undefined : e.target.valueAsNumber })} /></label>}
-        {!microring && <EndpointSelect
+        {!microring && cfg.modelId !== fieldAnalysisId && <EndpointSelect
           label="激励光源"
           items={options.opticalSources}
           current={source?.endpoint}
@@ -573,7 +579,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           <select value={f.second ? 'two' : 'one'} onChange={e => {
             if (e.target.value === 'one') setting({ second: undefined });
             else edit({ ...cfg, observations: cfg.observations.slice(0, 1), figure: { ...f, second: {
-              axis: microring ? (f.axis === 'parameter' ? 'frequencyGHz' : 'parameter') : f.axis === 'inputPowerDbm' ? 'frequencyGHz' : 'inputPowerDbm', grid: 'linear-count',
+              axis: microring || cfg.modelId === fieldAnalysisId ? (f.axis === 'parameter' ? 'frequencyGHz' : 'parameter') : f.axis === 'inputPowerDbm' ? 'frequencyGHz' : 'inputPowerDbm', grid: 'linear-count',
               start: '0', stop: '12', spacing: '13', list: '1, 2, 10', scale: 'linear', colorScale: 'linear',
             } } });
           }}>

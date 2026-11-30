@@ -3,7 +3,7 @@ import { describeAnalysisParameter } from './analysis-parameters';
 import { signalPortKey } from './signal-graph';
 import { compileSpectrumGraph, type SpectrumNode, type SpectrumVertex } from './spectrum-graph';
 import { signalProblem, signalSize, spectrumDeviceModels } from './spectrum-device';
-import type { DeviceSignal, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumProgress, SpectrumRequest, SpectrumRun } from './spectrum-device';
+import type { DeviceSignal, RfDrivePower, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumProgress, SpectrumRequest, SpectrumRun } from './spectrum-device';
 import { multiply, SpectrumError } from './discrete-fourier';
 import { reconstructRfWaveform } from './rf-waveform';
 import { rfStatistics } from './signal-spectrum';
@@ -59,7 +59,9 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
   let emittedLines = 0;
   class LineBudgetExceeded extends Error {}
   function issue(ref: EndpointRef, reason: string, status: SpectrumDiagnostic['status'] = 'missing') {
-    diagnostics.push({...ref,reason,status});
+    const failure = {...ref,reason,status};
+    diagnostics.push(failure);
+    return failure;
   }
   function countLines(count: number, endpoint: EndpointRef) {
     emittedLines += count;
@@ -68,7 +70,7 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
   function accept(signal: DeviceSignal, pin: SpectrumVertex) {
     countLines(signalSize(signal),pin.ref);
     const problem = signalProblem(signal,pin.port.type as 'RF'|'OPTICAL');
-    if (problem) { issue(pin.ref,problem.reason,problem.status); return false; }
+    if (problem) { pin.net!.failure = issue(pin.ref,problem.reason,problem.status); return false; }
     return true;
   }
   for (const pin of ports.values()) {
@@ -76,8 +78,15 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
       pin.net.invalid = true; pin.net.signal = undefined;
     }
   }
-  for (const node of dependencyOrder(nodes,diagnostics)) {
+  const ordered = dependencyOrder(nodes,diagnostics);
+  for (const d of diagnostics) {
+    const pin = d.portId && ports.get(signalPortKey({instancePath:d.instancePath,portId:d.portId}));
+    if (pin && pin.net?.invalid) pin.net.failure ??= d;
+    if (pin && pin.node?.invalid) pin.node.failure ??= d;
+  }
+  for (const node of ordered) {
     const {instance,model} = node;
+    let rfDrive: RfDrivePower | undefined;
     const inputs = new Map<string,DeviceSignal>();
     if (!node.invalid && model) {
       for (const p of node.ports) {
@@ -91,13 +100,19 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
           } else net.signal = signal;
         }
         if (signal) inputs.set(p.port.id,signal);
-        else { node.invalid = true; issue(p.ref, net.driver ? '上游未提供有效输出。' : '输入未连接到有效的信号源。'); }
+        else {
+          node.invalid = true;
+          const missing = issue(p.ref,net.driver ? '上游未提供有效输出。' : '输入未连接到有效的信号源。');
+          node.failure ??= net.failure ?? missing;
+        }
       }
       if (!node.invalid) {
         try {
           const parameters = (instance.definition.parameters ?? []).map(p => describeAnalysisParameter(hierarchy,
             {instancePath:instance.instancePath,parameterId:p.id})!);
           const outputs = model.evaluate({instance,inputs,parameters,sources:node.sources,
+            connectedInputs: new Set(node.ports.filter(p => p.role?.role === 'in' && !p.net!.floatingInput).map(p => p.port.id)),
+            reportDrive: drive => { rfDrive=drive; },
             recordDetection: (portId, reading) => {
               const endpoint = {instancePath:instance.instancePath,portId};
               if (reading.intrinsicAcCurrentA.status === 'ok') countLines(reading.intrinsicAcCurrentA.value.length,endpoint);
@@ -106,25 +121,29 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
             diagnose: (portId, reason) => issue({ instancePath: instance.instancePath, portId }, reason, 'unsupported') });
           const pins = node.ports.filter(p=>p.role?.role === 'out');
           for (const id of outputs.keys()) if (ports.get(signalPortKey({instancePath:instance.instancePath,portId:id}))?.role?.role !== 'out') {
-            node.invalid = true; issue({instancePath:instance.instancePath,portId:id},'模型返回了未声明的输出。','outside-domain');
+            node.invalid = true; node.failure = issue({instancePath:instance.instancePath,portId:id},'模型返回了未声明的输出。','outside-domain');
           }
           for (const p of pins) {
             const value = outputs.get(p.port.id);
-            if (!value) { node.invalid = true; issue(p.ref,'缺少源激励或模型声明的输出。'); }
-            else if (!accept(value,p)) node.invalid = true;
+            if (!value) p.net!.failure = issue(p.ref,'缺少源激励或模型声明的输出。');
+            if (!value || !accept(value,p)) { node.invalid = true; node.failure ??= p.net!.failure; }
           }
           if (!node.invalid) for (const p of pins) if (!p.net!.invalid) p.net!.signal = outputs.get(p.port.id);
         } catch (error) {
           if (error instanceof LineBudgetExceeded) throw error;
           node.invalid = true;
-          diagnostics.push({instancePath:instance.instancePath, ...(error instanceof SpectrumError && error.portId && { portId: error.portId }),
+          node.failure = {instancePath:instance.instancePath, ...(error instanceof SpectrumError && error.portId && { portId: error.portId }),
             status:error instanceof SpectrumError ? error.status : 'numerical-failure',
-            reason:error instanceof Error ? error.message : String(error)});
+            reason:error instanceof Error ? error.message : String(error)};
+          diagnostics.push(node.failure);
         }
       }
     }
+    if (node.invalid && node.failure) for (const pin of node.ports) {
+      if (pin.role?.role === 'out') pin.net!.failure ??= node.failure;
+    }
     const device = {instancePath:instance.instancePath,...(model && {modelId:model.id,modelVersion:model.version}),
-      status:node.invalid ? 'failed' as const : 'computed' as const};
+      status:node.invalid ? 'failed' as const : 'computed' as const, ...(!node.invalid && rfDrive && {rfDrive})};
     result.devices.push(device);
     progress?.({completed:result.devices.length,total:nodes.length,device});
   }
@@ -143,7 +162,10 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
       }
       result.observations.push({endpoint,signal,...summary});
     }
-    else issue(endpoint,pin ? '该观察端口没有可用频谱。' : '观察端口已不存在或不属于模拟信号域。');
+    else {
+      const failure = pin?.net?.failure;
+      issue(endpoint,failure?.reason ?? (pin ? '该观察端口没有可用频谱。' : '观察端口已不存在或不属于模拟信号域。'),failure?.status);
+    }
   }
   return result;
 }
