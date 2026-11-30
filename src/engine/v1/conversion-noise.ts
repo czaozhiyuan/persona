@@ -40,14 +40,15 @@ export function conversionNoise(pd: Detector, detector: ResolvedInstance | undef
   if (mode === 'active50' && !pd.activeNoiseCoverage) {
     return [...terms, { name: '有源接收器', endpoint, psd: unavailable('W/Hz', '请声明加载输出附加 PSD 包含哪些噪声。') }];
   }
-  const complete = mode === 'active50' && pd.activeNoiseCoverage === 'complete';
-  terms.push({ name: complete ? '有源接收器总附加噪声（含 shot/RIN/内部热噪声）'
-    : mode === 'active50' ? '接收电子学附加噪声（含内部热噪声）' : '显式接收器附加噪声', endpoint, psd: added });
-  if (complete) return terms;
-
   const emitter = optical?.stages[0]?.endpoint ?? sourceFallback;
   const origin = lookup(emitter);
   const rinDeclaration = origin?.definition.ports.find(p => p.id === emitter.portId)?.opticalEmitter?.rinDbHz;
+  const rinSource = rinDeclaration === 'ideal' ? undefined : emitter;
+  const complete = mode === 'active50' && pd.activeNoiseCoverage === 'complete';
+  terms.push({ name: complete ? '有源接收器总附加噪声（含 shot/RIN/内部热噪声）'
+    : mode === 'active50' ? '接收电子学附加噪声（含内部热噪声）' : '显式接收器附加噪声', endpoint, psd: added,
+    rinSource: complete ? rinSource : undefined });
+  if (complete) return terms;
   const rinDb = rinDeclaration === 'ideal' ? undefined : resolveEmpiricalValue('dB/Hz', rinDeclaration, query, origin);
   const rin = rinDb?.availability === 'unavailable' ? unavailable('ratio', '发光端 RIN：' + rinDb.reason, rinDb.failure)
     : budgetValue('ratio', rinDb ? 10 ** (rinDb.value / 10) : 0);
@@ -55,7 +56,7 @@ export function conversionNoise(pd: Detector, detector: ResolvedInstance | undef
   const z = mode === 'active50' ? resolveEmpiricalValue('ohm', pd.noiseTransimpedance, query, detector)
     : passiveTransimpedance(pd, detector, frequencyGHz);
   const { shot, rin: laserNoise } = photodetectorNoise(photo, dark, rin, z);
-  terms.push({ name: '散粒噪声（光电流 + 暗电流）', endpoint, ...shot }, { name: '光源 RIN', endpoint: emitter, localPlane: endpoint, ...laserNoise });
+  terms.push({ name: '散粒噪声（光电流 + 暗电流）', endpoint, ...shot }, { name: '光源 RIN', endpoint: emitter, rinSource, localPlane: endpoint, ...laserNoise });
   if (mode === 'parallel50') {
     const temperature = resolveEmpiricalValue('K', pd.terminationK, {}, detector);
     terms.push({ name: '内部 50 Ω 终端热噪声', endpoint, psd: thermalPsd(temperature),
