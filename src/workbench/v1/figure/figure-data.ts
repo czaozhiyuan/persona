@@ -1,0 +1,217 @@
+import type {
+  AnalysisConfiguration,
+  FigureComparison,
+  FigureSettings,
+  ParameterBinding,
+} from '../../../model/v1/analysis';
+import type { createAnalysisSweepRunner, SweepAxis, SweepDefinition } from '../../../engine/v1/analysis-sweep';
+import { sweepValues, type SweepSampling } from '../../../engine/v1/sweep-sampling';
+import { analysisModels, type ResultMetadata } from '../../../engine/v1/analysis-model';
+import type { SimulationResult } from '../../../engine/v1/simulation-physics';
+import type { EndpointRef } from '../../../model/v1/types';
+import type { NamedLink } from '../../../model/v1/topology';
+import type { LinkOptions } from '../links/link-options';
+
+export type FigureConfig = AnalysisConfiguration & { figure: FigureSettings };
+export type SweepTask = ReturnType<ReturnType<typeof createAnalysisSweepRunner>['start']>;
+export type FigureRun = {
+  task: SweepTask;
+  capture: FigureComparison;
+  axis: string;
+  names: string[];
+  timestamp: string;
+  parameters: { binding: ParameterBinding; value: unknown; unit?: string; origin: ParameterBinding }[];
+};
+
+export function describeRun(task: SweepTask, capture: FigureComparison): FigureRun {
+  const model = analysisModels.find(
+    (m) => m.id === capture.analysis.modelId && m.version === capture.analysis.modelVersion
+  )!;
+  const parameters = model
+    .parameters(task.input.project)
+    .filter((p) => p.value !== undefined)
+    .map((p) => ({
+      binding: p.binding,
+      value: p.value,
+      origin: p.origin,
+      unit: p.parameter.kind === 'numeric' ? p.parameter.unit : undefined,
+    }));
+  return { task, capture, axis: capture.axisLabel, names: capture.names, timestamp: capture.time, parameters };
+}
+export const snapshotInfo = (run: FigureRun) => ({
+  run: run.capture.id,
+  task: run.capture.taskId,
+  time: run.timestamp,
+  revision: run.capture.revision,
+  project: run.task.input.project.id,
+  projectName: run.task.input.project.name,
+  axis: run.axis,
+  unit: run.task.control.unit,
+  effective: run.task.control.effective,
+  definition: run.task.input.definition,
+  parameters: run.parameters,
+});
+export const formatNumber = (n: number) => Number(n.toPrecision(7)).toString();
+export const resultText = (r: SimulationResult) =>
+  r.status === 'ok' ? formatNumber(r.value) : r.status === 'log-zero' ? '−∞（零功率）' : r.reason;
+export function defaultFigure(link?: NamedLink): FigureConfig {
+  return {
+    id: crypto.randomUUID(),
+    name: 'Figure 1',
+    modelId: 'link-budget',
+    modelVersion: '1',
+    frequencyGHz: link?.trial?.frequencyGHz ?? 1,
+    excitation: { inputPowerDbm: link?.trial?.inputPowerDbm ?? 0, opticalSources: link?.trial?.opticalSources },
+    observations: link ? [{ metricId: 'gain', target: { kind: 'link', linkId: link.id } }] : [],
+    figure: {
+      axis: 'frequencyGHz',
+      grid: 'linear-count',
+      start: '0',
+      stop: '10',
+      spacing: '11',
+      list: '1, 2, 10',
+      scale: 'linear',
+      auto: false,
+      hiddenMetrics: [],
+    },
+  };
+}
+
+function numeric(input: string) {
+  if (!input.trim() || !Number.isFinite(Number(input))) throw new Error('采样值须为有限数值。');
+  return Number(input);
+}
+
+export function prepareFigure(config: FigureConfig) {
+  const f = config.figure;
+  let sampling: SweepSampling;
+  if (f.grid === 'list')
+    sampling = {
+      mode: 'list',
+      values: f.list
+        .trim()
+        .split(/[\s,，;；]+/)
+        .map(numeric),
+    };
+  else {
+    const range = { start: numeric(f.start), stop: numeric(f.stop) },
+      n = numeric(f.spacing);
+    if (f.grid === 'linear-step') sampling = { mode: 'linear', ...range, step: n };
+    else if (f.grid === 'log-ratio') sampling = { mode: 'log', ...range, ratio: n };
+    else sampling = { mode: f.grid === 'linear-count' ? 'linear' : 'log', ...range, count: n };
+  }
+  const xs = sweepValues(sampling);
+  if (f.scale === 'log' && xs.some((x) => x <= 0)) throw new Error('对数横轴需要全部 X 值大于零。');
+  let axis: SweepAxis;
+  if (f.axis === 'parameter') {
+    const binding = config.scanParameters?.[0];
+    if (!binding) throw new Error('请选择 X 轴参数。');
+    axis = { kind: 'parameter', binding };
+  } else if (f.axis === 'opticalPowerDbm') {
+    const source = config.excitation?.opticalSources?.[0];
+    if (!source) throw new Error('请选择扫描光源。');
+    axis = { kind: 'excitation', id: f.axis, endpoint: source.endpoint, channelId: source.channelId };
+  } else axis = { kind: 'excitation', id: f.axis };
+  if (!config.observations.length) throw new Error('请至少选择一个 Y 指标。');
+  const { figure: _figure, ...analysis } = config;
+  return { definition: { analysis, axis, sampling } satisfies SweepDefinition, count: xs.length };
+}
+
+export function linkOpticalPort(options: LinkOptions, link?: NamedLink) {
+  if (!link) return;
+  const trace = options.resolveNamedLink(link).trace;
+  const pd = trace?.conversions.find((edge) => edge.kind === 'oe');
+  return pd && trace?.edges[pd.edgeIndex].from.ref;
+}
+export function observation(metric: ResultMetadata, modelId: string, linkId: string, endpoint?: EndpointRef) {
+  return {
+    metricId: metric.id,
+    target:
+      modelId === 'optical-port'
+        ? { kind: 'port' as const, endpoint: endpoint ?? { instancePath: [], portId: '' } }
+        : { kind: 'link' as const, linkId, ...(metric.portType === 'OPTICAL' && { endpoint }) },
+  };
+}
+
+export function seriesFor(runs: readonly FigureRun[]) {
+  return runs.flatMap((run) => {
+    const config = run.task.input.definition.analysis;
+    const model = analysisModels.find((m) => m.id === config.modelId && m.version === config.modelVersion);
+    return config.observations.map((o, index) => {
+      const meta = model!.results.find((m) => m.id === o.metricId)!;
+      return {
+        run,
+        index,
+        metric: o.metricId,
+        label: run.names[index],
+        unit: meta.unit,
+        id: run.capture.id + '/' + index,
+        group: JSON.stringify([run.axis, run.task.control.unit, meta.unit]),
+      };
+    });
+  });
+}
+export type FigureSeries = ReturnType<typeof seriesFor>[number];
+export function valueAt(series: FigureSeries, index: number) {
+  return series.run.task.points[index].results[series.index].result;
+}
+export function plottedY(r: SimulationResult, floor: number) {
+  return r.status === 'log-zero' ? floor : r.status === 'ok' ? r.value : undefined;
+}
+export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stale: boolean; retained: readonly FigureRun[] }) {
+  const rows: string[] = [];
+  const line = (items: unknown[]) =>
+    rows.push(items.map((v) => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(','));
+  line([
+    'project',
+    'series',
+    'role',
+    'retained',
+    'run',
+    'task',
+    'revision',
+    'time',
+    'x_axis',
+    'x_unit',
+    'x',
+    'metric',
+    'y_unit',
+    'value',
+    'status',
+    'reason',
+    'reference',
+    'method',
+    'conditions',
+    'baseline_parameters',
+  ]);
+  for (const s of series) {
+    const info = snapshotInfo(s.run),
+      conditions = JSON.stringify(info.definition);
+    s.run.task.points.forEach((p, i) => {
+      const r = valueAt(s, i);
+      line([
+        info.projectName,
+        s.label,
+        s.run === view.current ? (view.stale ? 'stale' : 'current') : 'comparison',
+        view.retained.includes(s.run),
+        info.run,
+        info.task,
+        info.revision,
+        info.time,
+        s.run.axis,
+        info.unit,
+        p.x,
+        s.metric,
+        r.unit,
+        r.status === 'ok' ? r.value : '',
+        r.status,
+        'reason' in r ? r.reason : '',
+        JSON.stringify(r.reference),
+        r.method,
+        conditions,
+        i === 0 && s === series.find((first) => first.run === s.run) ? JSON.stringify(info.parameters) : '',
+      ]);
+    });
+  }
+  return '\uFEFF' + rows.join('\r\n') + '\r\n';
+}

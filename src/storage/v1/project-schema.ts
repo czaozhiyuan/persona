@@ -186,15 +186,25 @@ const link = shape(identity, {
   trial: shape({ frequencyGHz: number }, { inputPowerDbm: number,
     opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
 });
-const analysis = shape({ ...identity, modelId: text, modelVersion: text, observations: list(shape({
+const analysisFields = { ...identity, modelId: text, modelVersion: text, observations: list(shape({
   metricId: text, target: byKind({
     link: shape({ kind: oneOf('link'), linkId: text }, { endpoint }),
     port: shape({ kind: oneOf('port'), endpoint }),
   }),
-})) }, {
+})) };
+const figureFields = { axis: oneOf('parameter', 'frequencyGHz', 'inputPowerDbm', 'opticalPowerDbm'),
+  grid: oneOf('linear-count', 'linear-step', 'log-count', 'log-ratio', 'list'), start: text, stop: text,
+  spacing: text, list: text, scale: oneOf('linear', 'log'), auto: boolean, hiddenMetrics: list(text) };
+const analysisInputs = {
   scanParameters: list(shape({ instancePath, parameterId: text })), frequencyGHz: number, customWavelengthNm: number,
   excitation: shape({}, { inputPowerDbm: number, opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
-});
+};
+const simulationProjectFields = { ...identity, rootModuleDefinitionId: text, componentDefinitions: list(component), moduleDefinitions: list(moduleDefinition) };
+const simulationProjectOptions = { namedLinks: list(link),
+  instanceSettings: list(shape({ instancePath }, { name: text, parameterOverrides: dictionary(parameterValue), switchStateId: text })) };
+const comparison = shape({ id: number, time: text, axisLabel: text, names: list(text), revision: number, taskId: number,
+  project: shape(simulationProjectFields, simulationProjectOptions), analysis: shape(analysisFields, analysisInputs), controls: shape(figureFields) });
+const analysis = shape(analysisFields, { ...analysisInputs, figure: shape(figureFields, { comparisons: list(comparison) }) });
 const routeIdentity = { modulePath: instancePath, wire: byKind({
   connection: shape({ kind: oneOf('connection'), id: text }),
   mapping: shape({ kind: oneOf('mapping'), id: text }),
@@ -205,12 +215,8 @@ const orthogonalRoute = shape({ ...routeIdentity, kind: oneOf('orthogonal'), poi
 const wireRoute: Check = (value, path) => {
   (Object.hasOwn(record(value, path), 'kind') ? orthogonalRoute : manualRoute)(value, path);
 };
-const projectShape = shape({
-  ...identity, rootModuleDefinitionId: text, componentDefinitions: list(component), moduleDefinitions: list(moduleDefinition),
-}, {
-  namedLinks: list(link),
-  analyses: list(analysis),
-  instanceSettings: list(shape({ instancePath }, { name: text, parameterOverrides: dictionary(parameterValue), switchStateId: text })),
+const projectShape = shape(simulationProjectFields, {
+  ...simulationProjectOptions, analyses: list(analysis),
   layout: shape({}, {
     physical: list(shape({ instancePath, enclosurePath: instancePath, xMm: number, yMm: number, rotationDeg: number },
       { footprint: shape(footprint) })),
