@@ -23,6 +23,7 @@ import { moveWiringSummary, planInstanceMove } from '../../state/v1/reparent-ins
 import { applyWireRoutes, offsetRoute, translateGroupRoutes } from '../../state/v1/wire-routes';
 import { moveTopologyNodes, resizeTopologyFrame } from '../../state/v1/topology-edits';
 import { selectionPaths, type ProjectStore } from '../../state/v1/project-store';
+import dualMzmExample from '../../../examples/v1-dual-parallel-mzm.json?raw';
 import { parseProjectJson, projectErrorMessage, serializeProjectJson } from '../../storage/v1/project-json';
 import type { BudgetHighlight } from '../../editors/topology/v1/path-highlight';
 import { linkAnnotations } from '../../editors/topology/v1/link-annotations';
@@ -96,6 +97,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
   const topologyActive = page === 'canvas' && selection.view === 'topology';
   const [savedProject, setSavedProject] = useState(project);
   const modified = project !== savedProject;
+  const [spectrumTarget,setSpectrumTarget]=useState<EndpointRef>();
   const [figureOpened, setFigureOpened] = useState(false);
   const [category, setCategory] = useState<BudgetPage>('links');
   const [showMetrics, setShowMetrics] = useState(true);
@@ -473,6 +475,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
       importAttempt.current++;
       treeClickOrigin.current = undefined;
       topologyLocation.current = undefined;
+      setSpectrumTarget(undefined);
       setProjectSession(session => session + 1);
       setPresentation(undefined);
       setRestoredView(undefined);
@@ -565,7 +568,8 @@ export function Workbench({ store, loadExample, newProject }: Props) {
     setDraftLink(current => stageLinkFields(current, savedLink, fields, false, () => crypto.randomUUID()));
   }
 
-  function selectBudgetPort(action: 'optical' | 'from' | 'to', ref: EndpointRef, editCurrent = false) {
+  function selectBudgetPort(action: 'optical' | 'spectrum' | 'from' | 'to', ref: EndpointRef, editCurrent = false) {
+    if(action==='spectrum'){setSpectrumTarget({...ref});openBudget('figure');return;}
     if (action === 'optical') {
       setOpticalTarget(ref);
       setLocalOptical(current => ({ ...current, query: current.query && { ...current.query, to: ref } }));
@@ -669,6 +673,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
         <div className="v1-project-actions" role="group" aria-label="工程操作">
           <button type="button" onClick={() => openProject(newProject)}>新建工程</button>
           <button type="button" onClick={() => openProject(loadExample)}>加载示例</button>
+          <button type="button" onClick={() => openProject(()=>parseProjectJson(dualMzmExample))}>双平行 MZM 频谱示例</button>
           <button type="button" onClick={() => { closeWorkbenchMenu(); fileInput.current?.click(); }}>打开工程</button>
           <button type="button" onClick={downloadProject}>保存工程</button>
           <button type="button" onClick={() => openPage('project')}>工程状态</button>
@@ -861,7 +866,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
               {category === 'optical' && <LocalOpticalPanel key={opticalTarget && signalPortKey(opticalTarget)} options={linkOptions}
                 settings={localOptical} onChange={setLocalOptical} target={opticalTarget} result={opticalResult} locate={locateBudgetPort} />}
               {figureOpened && <div hidden={category !== 'figure'}><FigurePanel key={projectSession} store={store} project={project} options={linkOptions}
-                selectedLink={selection.linkId} locate={locateBudgetPort} /></div>}
+                selectedLink={selection.linkId} spectrumTarget={spectrumTarget} locate={locateBudgetPort} /></div>}
               {category === 'dc' && <DcBudgetPanel project={project} labels={linkOptions} scope={dcScope} locate={locateBudgetPort} />}
             </div>
           </section>

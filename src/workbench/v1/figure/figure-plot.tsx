@@ -53,8 +53,13 @@ export function FigurePlot({
     [current, retained]
   );
   const all = useMemo(() => seriesFor(runs), [runs]);
-  const keyOf = (s: FigureSeries) => (s.run === current ? s.metric : s.id);
-  const shown = all.filter((s) => !hidden.includes(keyOf(s)));
+  const keyOf = (s: FigureSeries) => (s.run === current ? s.visibilityKey : s.id);
+  // Expand legacy metric-wide selections before changing the visibility of an individual port.
+  const hiddenKeys = new Set(hidden.flatMap(id => {
+    const legacy = all.filter(s => s.run === current && s.metric === id && s.visibilityKey !== id);
+    return legacy.length ? legacy.map(s => s.visibilityKey) : [id];
+  }));
+  const shown = all.filter(s => !hiddenKeys.has(keyOf(s)));
   const groups = new Map<string, FigureSeries[]>();
   for (const s of shown) {
     const list = groups.get(s.group) ?? [];
@@ -128,9 +133,9 @@ export function FigurePlot({
           <label key={s.id}>
             <input
               type="checkbox"
-              checked={!hidden.includes(keyOf(s))}
+              checked={!hiddenKeys.has(keyOf(s))}
               onChange={(e) =>
-                setHidden(e.target.checked ? hidden.filter((id) => id !== keyOf(s)) : [...hidden, keyOf(s)])
+                setHidden(e.target.checked ? [...hiddenKeys].filter(id => id !== keyOf(s)) : [...hiddenKeys, keyOf(s)])
               }
             />
             {valueLabel(s, current)}

@@ -12,6 +12,9 @@ import { createLinkBudget, type LinkBudgetPoint } from './link-budget';
 import { createOpticalBudget, type OpticalBudget } from './optical-budget';
 import { distortionMethod } from './distortion-budget';
 import { prepareDsbDispersion } from './dsb-dispersion';
+import { runSpectrumGraph } from './spectrum-run';
+import { signalPortKey } from './signal-graph';
+import { portAnalysisId, portMetrics, portRequest, preparePortReading } from './port-observation';
 import { fieldAnalysisId, prepareFieldReading } from './field-reading';
 import type { SpectrumRun } from './spectrum-device';
 import { preparePhaseNoise } from './phase-noise';
@@ -25,7 +28,7 @@ export type ResultMetadata = {
 };
 type InputProblem = { failure: SimulationFailureStatus; reason: string };
 type Evaluation = (BudgetMetric | InputProblem) & { phaseContributions?: readonly PhaseContribution[] };
-export type AnalysisSettings = Pick<AnalysisConfiguration, 'frequencyGHz' | 'customWavelengthNm' | 'offsetHz' | 'phaseNoise'> &
+export type AnalysisSettings = Pick<AnalysisConfiguration, 'frequencyGHz' | 'customWavelengthNm' | 'offsetHz' | 'phaseNoise' | 'spectrum'> &
   { observations?: AnalysisConfiguration['observations']; fieldRun?: SpectrumRun };
 export type AnalysisModel = {
   id: string; name: string; version: string; capabilities: readonly string[];
@@ -156,6 +159,11 @@ export const analysisModels: readonly AnalysisModel[] = [{
     { role: 'input', type: 'OPTICAL', description: '可观测的光输入和探测器' }],
   parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth, ...noiseMetrics, ...distortionMetrics], prepare: prepareLink,
 }, {
+  id:portAnalysisId, name:'端口光电频谱', version:'1', capabilities:['field-spectrum'],
+  ports:[{role:'output',type:'OPTICAL',description:'光场观察端口'},{role:'output',type:'RF',description:'加载 RF 观察端口'}],
+  parameters:listAnalysisParameters, prepare:preparePortReading,
+  results:portMetrics.map(([id,name,unit,type,rule])=>metric(id,name,unit,rule,type,{plane:rule})),
+}, {
   id: fieldAnalysisId, name:'复光场调制', version:'1', capabilities:['field-spectrum'],
   ports:[{role:'output',type:'OPTICAL',description:'工程复光场观察端口'}], parameters:listAnalysisParameters, prepare:prepareFieldReading,
   results:[metric('field-power','平均光功率','W','复光场积分功率','OPTICAL',{plane:'观察光端口'}),
@@ -268,6 +276,10 @@ export function solveAnalysisPoint(project: Project, config: AnalysisConfigurati
   if (diagnostics.length) return { results, diagnostics };
   const excitation = config.excitation ?? {};
   const invalid = excitationProblem(hierarchy, excitation);
+  if(model.id===portAnalysisId) {
+    fieldRun ??= runSpectrumGraph(point.snapshot,portRequest(config));
+    for(const d of fieldRun.diagnostics) diagnostics.push({status:d.status,reason:d.reason,location:[...d.instancePath,d.portId].filter(Boolean).join('/')});
+  }
   const evaluate = model.prepare(point.snapshot, excitation, fieldRun ? {...config,fieldRun} : config);
   for (const observation of config.observations) {
     const { target, metricId } = observation;
@@ -279,6 +291,11 @@ export function solveAnalysisPoint(project: Project, config: AnalysisConfigurati
     }
     const meta = observationMetadata(model, metadata, target);
     const endpoint = target.endpoint;
+    if(model.id===portAnalysisId && endpoint && fieldRun) {
+      const signal=fieldRun.observations.find(o=>signalPortKey(o.endpoint)===signalPortKey(endpoint))?.signal;
+      if(signal?.type==='RF')meta.reference.impedanceOhm=signal.reference.impedanceOhm;
+      meta.method+=' · '+metadata.domain;
+    }
     const port = endpoint && hierarchy.resolveInstance(endpoint.instancePath)?.definition.ports.find(p => p.id === endpoint.portId);
     // A ring validates all its required scattering ports, including stale selected outputs.
     const genericPort = model.id !== 'microring';

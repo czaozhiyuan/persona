@@ -5,6 +5,7 @@ import type {
   FigureSettings,
   ParameterBinding,
 } from '../../../model/v1/analysis';
+import { observationVisibilityKeys } from '../../../model/v1/analysis';
 import { sweepGrid, type createAnalysisSweepRunner, type SweepAxis, type SweepDefinition } from '../../../engine/v1/analysis-sweep';
 import { sweepValues, type SweepSampling } from '../../../engine/v1/sweep-sampling';
 import { analysisModels, isLocalDistortion, type ResultMetadata } from '../../../engine/v1/analysis-model';
@@ -51,6 +52,7 @@ export const snapshotInfo = (run: FigureRun) => ({
   effective: run.task.control.effective,
   definition: run.task.input.definition,
   parameters: run.parameters,
+  ...(run.capture.analysis.spectrum && {diagnostics:run.task.points.flatMap(p=>p.diagnostics.map(d=>({x:p.x,...d}))) }),
 });
 export const formatNumber = (n: number) => Number(n.toPrecision(7)).toString();
 export const resultText = (r: SimulationResult) =>
@@ -135,7 +137,7 @@ export function observation(metric: ResultMetadata, modelId: string, linkId: str
   return {
     metricId: metric.id,
     target:
-      modelId === 'optical-port' || modelId === 'modulator-field' || modelId === 'microring'
+      modelId === 'optical-port' || modelId === 'port-spectrum' || modelId === 'modulator-field' || modelId === 'microring'
         ? { kind: 'port' as const, endpoint: endpoint ?? { instancePath: [], portId: '' } }
         : { kind: 'link' as const, linkId, ...((metric.portType === 'OPTICAL' || isLocalDistortion(metric.id)) && { endpoint }) },
   };
@@ -145,12 +147,14 @@ export function seriesFor(runs: readonly FigureRun[]) {
   return runs.flatMap((run) => {
     const config = run.task.input.definition.analysis;
     const model = analysisModels.find((m) => m.id === config.modelId && m.version === config.modelVersion);
+    const visibilityKeys = observationVisibilityKeys(config.modelId,config.observations);
     return config.observations.map((o, index) => {
       const meta = model!.results.find((m) => m.id === o.metricId)!;
       return {
         run,
         index,
         metric: o.metricId,
+        visibilityKey: visibilityKeys[index],
         label: run.names[index],
         unit: meta.unit,
         id: run.capture.id + '/' + index,
@@ -193,6 +197,7 @@ export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stal
     'conditions',
     'baseline_parameters',
     ...(includePhase ? ['ssb_contributions_dBc_per_Hz'] : []),
+    ...(series.some(s=>s.run.capture.analysis.spectrum) ? ['diagnostics'] : []),
   ]);
   for (const s of series) {
     const info = snapshotInfo(s.run),
@@ -221,6 +226,7 @@ export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stal
         conditions,
         i === 0 && s === series.find((first) => first.run === s.run) ? JSON.stringify(info.parameters) : '',
         ...(includePhase ? [r.phaseContributions ? JSON.stringify(r.phaseContributions) : ''] : []),
+        ...(series.some(s=>s.run.capture.analysis.spectrum) ? [JSON.stringify(p.diagnostics)] : []),
       ]);
     });
   }

@@ -16,7 +16,7 @@ type PortActions = {
   disconnect?: () => void;
   close: () => void;
   canEditLink?: boolean;
-  budget?: (action: 'optical' | 'from' | 'to', editCurrent?: boolean) => void;
+  budget?: (action: 'optical' | 'spectrum' | 'from' | 'to', editCurrent?: boolean) => void;
 };
 
 export function PortActionsDialog({ port, name, label, rename, locations, exposure, disconnect, close, error, budget, readings, canEditLink }: PortActions) {
@@ -26,6 +26,7 @@ export function PortActionsDialog({ port, name, label, rename, locations, exposu
     <p>{portTypeLabels[port.type]} · {portDirectionLabels[port.direction]}</p>
     {readings}
     {budget && !isPowerPort(port.type) && <div className="actions v1-port-budget-actions">
+      {(port.type==='OPTICAL' || port.type==='RF') && <button type="button" onClick={()=>budget('spectrum')}>添加频谱观察点</button>}
       {port.type === 'OPTICAL' && port.direction !== 'in' &&
         <button type="button" onClick={() => budget('optical')}>查看此处光功率</button>}
       <button type="button" onClick={() => budget('from')}>{canEditLink ? '设为新链路起点' : '设为链路起点'}</button>

@@ -1,3 +1,4 @@
+import { listAnalysisParameters } from '../../../engine/v1/analysis-parameters';
 import type { SimulationResult } from '../../../engine/v1/simulation-physics';
 import type { FigureAxisControls } from '../../../model/v1/analysis';
 import type { SweepTask } from './figure-data';
@@ -65,6 +66,12 @@ export function scalarColor(value: number, range: { min: number; max: number }, 
   return 'rgb(' + a.map((c, i) => Math.round(c + (b[i] - c) * u)).join(',') + ')';
 }
 
+export function portGridMetadata(task:SweepTask) {
+  if(!task.input.definition.analysis.spectrum)return {};
+  return {parameters:listAnalysisParameters(task.input.project).filter(p=>p.value!==undefined).map(({binding,origin,value})=>({binding,origin,value})),
+    diagnostics:task.points.flatMap(p=>p.diagnostics.map(d=>({x:p.x,y:p.y,...d}))),method:task.points[0]?.results[0]?.result.method,
+    reference:task.points[0]?.results[0]?.result.reference};
+}
 export function gridCsv(task: SweepTask, stale: boolean, unit: string) {
   const { xs, ys } = task.grid;
   const phase = task.input.definition.analysis.modelId === 'ssb-phase';
@@ -94,6 +101,7 @@ export function gridCsv(task: SweepTask, stale: boolean, unit: string) {
     definition: def,
     xControl: task.control,
     yControl: task.secondControl,
+    ...portGridMetadata(task),
   });
   for (const [j, y] of ys!.entries())
     for (const [i, x] of xs.entries()) {

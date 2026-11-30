@@ -147,10 +147,16 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
     result.devices.push(device);
     progress?.({completed:result.devices.length,total:nodes.length,device});
   }
+  const detections = new Map(result.detections?.map(d => [signalPortKey(d.endpoint),d.reading]));
   const summaries = new Map<DeviceSignal,Omit<SpectrumRun['observations'][number],'endpoint' | 'signal'>>();
   for (const endpoint of request.observations) {
     const pin = ports.get(signalPortKey(endpoint));
     const signal = pin && signalAt(pin);
+    const driver = pin?.net?.driver?.ref;
+    const detection = driver && detections.get(signalPortKey(driver));
+    if (!signal && detection && !detections.has(signalPortKey(endpoint))) {
+      (result.detections ??= []).push({endpoint, reading: detection});
+    }
     if (signal) {
       let summary = summaries.get(signal);
       if (!summary && signal.type === 'RF') {
@@ -160,7 +166,7 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
         summary = {...(rf.status === 'ok' && { rfPower: rf.value }), ...(wave?.status === 'ok' && { waveform: wave.value })};
         summaries.set(signal,summary);
       }
-      result.observations.push({endpoint,signal,...summary});
+      result.observations.push({endpoint,signal,...summary,...(detection && {detection})});
     }
     else {
       const failure = pin?.net?.failure;

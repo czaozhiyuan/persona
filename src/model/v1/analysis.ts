@@ -9,6 +9,18 @@ export type ObservationTarget =
   | { kind: 'port'; endpoint: EndpointRef };
 
 export type AnalysisObservation = { metricId: string; target: ObservationTarget };
+/** Figure visibility follows the observed port across runs and survives reordering distinct observations. */
+export function observationVisibilityKeys(modelId: string, observations: readonly AnalysisObservation[]) {
+  const occurrences = new Map<string, number>();
+  return observations.map(({metricId,target}) => {
+    if (modelId !== 'port-spectrum' || target.kind !== 'port') return metricId;
+    const key = JSON.stringify([metricId,target.endpoint.instancePath,target.endpoint.portId]);
+    const occurrence = occurrences.get(key) ?? 0;
+    occurrences.set(key,occurrence+1);
+    return occurrence ? key + '/' + occurrence : key;
+  });
+}
+
 export type PhasePoint = { offsetHz?: number; dbcHz?: number };
 export type PhaseInput = { kind: 'unknown' | 'ideal' | 'thermal' | 'white' | 'measured'; points?: readonly PhasePoint[] };
 export type PhaseSettings = {
@@ -17,6 +29,13 @@ export type PhaseSettings = {
   stages: readonly { input: EndpointRef; output: EndpointRef; noise: PhaseInput }[];
   measuredTotal?: readonly PhasePoint[];
   opticalWhiteProjection?: boolean;
+};
+export type SpectrumSettings = {
+  view: 'fixed' | 'scan';
+  coordinate: 'offset' | 'absolute' | 'wavelength';
+  targetGHz: number; bandEndGHz: number; sidebandGHz: number; carrierTHz?: number;
+  reference?: EndpointRef; referenceBasis: 'tone' | 'total'; referenceGHz: number;
+  waveformMaxGHz?: number; samples: number;
 };
 export type AnalysisExcitation = { inputPowerDbm?: number; opticalSources?: readonly OpticalSource[]; noiseBandwidthHz?: number; measurementNoisePsd?: number };
 
@@ -50,5 +69,6 @@ export type AnalysisConfiguration = {
   customWavelengthNm?: number;
   offsetHz?: number;
   phaseNoise?: PhaseSettings;
+  spectrum?: SpectrumSettings;
   excitation?: AnalysisExcitation;
 };

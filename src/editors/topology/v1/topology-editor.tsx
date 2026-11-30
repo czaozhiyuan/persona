@@ -44,7 +44,7 @@ export function TopologyEditor({ multiplex, pointerPlacement, centerPlacement, l
   manualFrames: ReadonlySet<string>;
   budgetHighlight?: BudgetHighlight;
   canEditLink: boolean;
-  onPortBudget: (action: 'optical' | 'from' | 'to', ref: EndpointRef, editCurrent?: boolean) => void;
+  onPortBudget: (action: 'optical' | 'spectrum' | 'from' | 'to', ref: EndpointRef, editCurrent?: boolean) => void;
   onDcBudget: (scope: InstancePath) => void;
   openPorts: (path: InstancePath, initialMode: PortManagerMode) => void;
   onSelectObject: (path: InstancePath, extend: boolean) => void;

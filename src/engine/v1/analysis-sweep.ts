@@ -6,6 +6,7 @@ import type { ProjectStore } from '../../state/v1/project-store';
 import { analysisModels, observationMetadata, opticalSourceProblem, solveAnalysisPoint } from './analysis-model';
 import { analysisInputs, analysisPointSnapshot } from './analysis-parameters';
 import { createSpectrumJobs, type SpectrumWorkerFactory } from '../../state/v1/spectrum-jobs';
+import { portAnalysisId, portRequest } from './port-observation';
 import { fieldAnalysisId, fieldRequest } from './field-reading';
 import type { SpectrumRun } from './spectrum-device';
 import { resolveHierarchy } from './hierarchy';
@@ -85,6 +86,7 @@ export function prepareSweep(project: Project, { analysis, axis, second }: Sweep
       unit = owner.parameter.unit;
       affected = affectedBindings(project, effective);
     } else {
+      if (model!.id===portAnalysisId) throw new Error('端口观察扫描须选择器件或模块参数。');
       if (model!.id===fieldAnalysisId && axis.id!=='frequencyGHz')
         throw new Error('复光场激励由接线器件提供，请选择该器件的实际参数。');
       const metadata = sweepExcitations[axis.id];
@@ -188,7 +190,8 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
     let status: SweepStatus = 'running';
     let failure: string | undefined;
     let fieldSnapshot: Project=input.project;
-    const jobs = makeFieldWorker && definition.analysis.modelId===fieldAnalysisId
+    const portSweep = definition.analysis.modelId === portAnalysisId;
+    const jobs = makeFieldWorker && (portSweep || definition.analysis.modelId===fieldAnalysisId)
       ? createSpectrumJobs(()=>fieldSnapshot,makeFieldWorker) : undefined;
     invalidate = () => { status = 'stale'; jobs?.cancel(); };
     async function run() {
@@ -206,7 +209,7 @@ export function createAnalysisSweepRunner(store: Pick<ProjectStore, 'getSnapshot
               const point=analysisPointSnapshot(input.project,overrides);
               if (!point.diagnostics.length) {
                 fieldSnapshot=point.snapshot;
-                const reply=await jobs.run(fieldRequest(pointConfig));
+                const reply=await jobs.run(portSweep ? portRequest(pointConfig) : fieldRequest(pointConfig));
                 if (status!=='running') return;
                 if (reply.status!=='done') throw Error(reply.status==='failed' ? reply.reason : '频谱任务取消。');
                 fieldRun=reply.result;

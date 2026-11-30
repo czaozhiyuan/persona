@@ -9,6 +9,7 @@ import {
   scalarColor,
   colorRange,
   gridCsv,
+  portGridMetadata,
   pendingFill,
   zeroFill,
   nonPositiveFill,
@@ -112,6 +113,7 @@ export function GridFigure({
     ? selected.status + ' · ' + resultText(selected) + (selected.status === 'ok' ? ' ' + selected.unit : '')
     : '未计算';
   const meta = {
+    ...portGridMetadata(task),
     project: task.input.project.id,
     revision: task.input.revision,
     task: task.taskId,
