@@ -8,7 +8,7 @@ export type OpticalField = {
   frequencyBasis?: 'optical-grid';
 };
 export type OpticalSignal = { reference: SimulationReference; fields?: readonly OpticalField[] };
-export type RfSignal = { reference: { plane: string; impedanceOhm: number }; lines?: readonly SpectrumLine[] };
+export type RfSignal = { reference: { plane: string; impedanceOhm: number }; lines?: readonly SpectrumLine[]; phaseModel?: string };
 
 function carrier(value: number) {
   if (finite(value) <= 0) throw new SpectrumError('outside-domain', '参考光载频须为正。');

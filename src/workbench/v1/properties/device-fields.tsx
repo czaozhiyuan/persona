@@ -175,6 +175,7 @@ export function readTransfer(data: FormData, transfer: Transfer): Transfer {
     case 'splitter': return { ...transfer, ...ports, secondPortId: choice(data, 'secondPort'),
       firstPercent: readQuantity(data, 'percent', ['fixed']), excessLossDb: readQuantity(data, 'excess', ['fixed']) };
     case 'rf': return { ...transfer, ...ports, gainDb: readQuantity(data, 'gain', rfKinds), nfDb: readQuantity(data, 'nf', rfKinds),
+      phaseDeg: readQuantity(data, 'phaseDeg', rfKinds),
       iip3Dbm: data.has('idealIip3') ? 'ideal' : readQuantity(data, 'iip3', rfKinds), inputP1Dbm: readQuantity(data, 'inputP1', rfKinds) };
     case 'optical': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'),
       gainDb: readQuantity(data, 'gain', opticalKinds), insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds),
@@ -189,6 +190,7 @@ export function readTransfer(data: FormData, transfer: Transfer): Transfer {
       currentDrive: data.has('currentDriveKind') ? readQuantity(data, 'currentDrive', rfKinds) : transfer.currentDrive };
     case 'oe': {
       return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), receiver: readReceiver(choice(data, 'receiver')),
+        phaseDeg: readQuantity(data, 'phaseDeg', rfKinds),
         responsivity: data.has('responsivityKind') ? readQuantity(data, 'responsivity', opticalKinds) : transfer.responsivity,
         responseDb: data.has('responseDbKind') ? readQuantity(data, 'responseDb', rfKinds) : transfer.responseDb,
         loadedGain: data.has('loadedGainKind') ? readQuantity(data, 'loadedGain', rfKinds) : transfer.loadedGain,
@@ -278,6 +280,9 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
       <ChannelField name="fromChannel" label="输入通道" value={transfer.fromChannelId} required />
       <ChannelField name="toChannel" label="输出通道" value={transfer.toChannelId} required />
     </div>}
+    {(transfer.kind === 'rf' || transfer.kind === 'oe') &&
+      <QuantityField name="phaseDeg" label="正频率传输相位（展开角度，缺省零相位）" unit="deg" kinds={rfKinds}
+        value={transfer.phaseDeg} parameters={parameters} onCurveApply={draft ? undefined : phaseDeg => saveCurve({ ...transfer, phaseDeg })} />}
     {transfer.kind === 'rf' && <>
       <QuantityField name="gain" label="增益" kinds={rfKinds} value={transfer.gainDb} parameters={parameters}
         onCurveApply={draft ? undefined : gainDb => saveCurve({ ...transfer, gainDb })} />

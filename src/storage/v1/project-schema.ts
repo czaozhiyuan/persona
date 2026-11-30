@@ -125,7 +125,7 @@ const portPair = { fromPortId: text, toPortId: text };
 const opticalOptions = { channelIds: channels, gainDb: opticalQuantity };
 const transfer = byKind({
   control: shape({ ...portPair, kind: oneOf('control') }),
-  rf: shape({ ...portPair, kind: oneOf('rf') }, { gainDb: rfQuantity, nfDb: rfQuantity,
+  rf: shape({ ...portPair, kind: oneOf('rf') }, { gainDb: rfQuantity, phaseDeg: rfQuantity, nfDb: rfQuantity,
     iip3Dbm: (v,p) => v === 'ideal' ? undefined : rfQuantity(v,p), inputP1Dbm: rfQuantity }),
   optical: shape({ ...portPair, kind: oneOf('optical') }, { ...opticalOptions, insertionLossDb: opticalQuantity, noiseRole: oneOf('passive','active'),
     fiber: shape({ lengthKm: dcQuantity, dispersion: dcQuantity }) }),
@@ -142,7 +142,7 @@ const transfer = byKind({
     channelIds: channels, supplyPortId: text, insertionLossDb: opticalQuantity, vPi: rfQuantity, biasDeg: dcQuantity,
   }),
   oe: shape({ ...portPair, kind: oneOf('oe') }, {
-    channelIds: channels, responsivity: opticalQuantity, responseDb: rfQuantity, loadedGain: rfQuantity,
+    channelIds: channels, responsivity: opticalQuantity, responseDb: rfQuantity, loadedGain: rfQuantity, phaseDeg: rfQuantity,
     darkCurrent: dcQuantity, terminationK: dcQuantity, addedNoisePsd: rfQuantity,
     activeNoiseCoverage: oneOf('complete', 'electronics'), noiseTransimpedance: rfQuantity,
     receiver: (value, path) => typeof value === 'string' ? oneOf(...receiverModes)(value, path) : parameterRef(value, path),

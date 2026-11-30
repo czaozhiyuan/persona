@@ -5,6 +5,8 @@ import { compileSpectrumGraph, type SpectrumNode, type SpectrumVertex } from './
 import { signalProblem, signalSize, spectrumDeviceModels } from './spectrum-device';
 import type { DeviceSignal, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumProgress, SpectrumRequest, SpectrumRun } from './spectrum-device';
 import { multiply, SpectrumError } from './discrete-fourier';
+import { reconstructRfWaveform } from './rf-waveform';
+import { rfStatistics } from './signal-spectrum';
 
 function signalAt(pin: SpectrumVertex) {
   const signal = pin.net?.signal;
@@ -59,9 +61,12 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
   function issue(ref: EndpointRef, reason: string, status: SpectrumDiagnostic['status'] = 'missing') {
     diagnostics.push({...ref,reason,status});
   }
+  function countLines(count: number, endpoint: EndpointRef) {
+    emittedLines += count;
+    if (emittedLines > limits.maxLines) throw new LineBudgetExceeded('累计计算谱线数超过预算：' + signalPortKey(endpoint));
+  }
   function accept(signal: DeviceSignal, pin: SpectrumVertex) {
-    emittedLines += signalSize(signal);
-    if (emittedLines > limits.maxLines) throw new LineBudgetExceeded('累计计算谱线数超过预算：' + signalPortKey(pin.ref));
+    countLines(signalSize(signal),pin.ref);
     const problem = signalProblem(signal,pin.port.type as 'RF'|'OPTICAL');
     if (problem) { issue(pin.ref,problem.reason,problem.status); return false; }
     return true;
@@ -93,6 +98,11 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
           const parameters = (instance.definition.parameters ?? []).map(p => describeAnalysisParameter(hierarchy,
             {instancePath:instance.instancePath,parameterId:p.id})!);
           const outputs = model.evaluate({instance,inputs,parameters,sources:node.sources,
+            recordDetection: (portId, reading) => {
+              const endpoint = {instancePath:instance.instancePath,portId};
+              if (reading.intrinsicAcCurrentA.status === 'ok') countLines(reading.intrinsicAcCurrentA.value.length,endpoint);
+              (result.detections ??= []).push({endpoint,reading});
+            },
             diagnose: (portId, reason) => issue({ instancePath: instance.instancePath, portId }, reason, 'unsupported') });
           const pins = node.ports.filter(p=>p.role?.role === 'out');
           for (const id of outputs.keys()) if (ports.get(signalPortKey({instancePath:instance.instancePath,portId:id}))?.role?.role !== 'out') {
@@ -118,10 +128,21 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
     result.devices.push(device);
     progress?.({completed:result.devices.length,total:nodes.length,device});
   }
+  const summaries = new Map<DeviceSignal,Omit<SpectrumRun['observations'][number],'endpoint' | 'signal'>>();
   for (const endpoint of request.observations) {
     const pin = ports.get(signalPortKey(endpoint));
     const signal = pin && signalAt(pin);
-    if (signal) result.observations.push({endpoint,signal});
+    if (signal) {
+      let summary = summaries.get(signal);
+      if (!summary && signal.type === 'RF') {
+        const wave = request.waveform && reconstructRfWaveform(signal,request.waveform);
+        if (wave && wave.status !== 'ok') issue(endpoint,wave.reason,wave.status);
+        const rf = rfStatistics(signal);
+        summary = {...(rf.status === 'ok' && { rfPower: rf.value }), ...(wave?.status === 'ok' && { waveform: wave.value })};
+        summaries.set(signal,summary);
+      }
+      result.observations.push({endpoint,signal,...summary});
+    }
     else issue(endpoint,pin ? '该观察端口没有可用频谱。' : '观察端口已不存在或不属于模拟信号域。');
   }
   return result;

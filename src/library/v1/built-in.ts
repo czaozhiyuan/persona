@@ -51,6 +51,7 @@ export function rfToneParameters(index: number) {
 const splitRatio = { ...numeric('firstPercent', '直通功率比例', '%', { min: 0, max: 100 }), defaultValue: fixed(50) };
 const excessLoss = scalar('excessLoss', '额外插损', 'dB', 0, 0);
 const wavelength = scalar('wavelength', '参考波长 λ₀', 'nm', 1550, Number.MIN_VALUE);
+const rfPhase = { ...numeric('rfPhase', '正频率传输相位（展开角度，缺省零相位）', 'deg'), valueKind: 'rfValue' } as const;
 
 export const blankComponentId = 'library-empty-component';
 export const blankModuleId = 'library-empty-module';
@@ -60,9 +61,9 @@ export const isBlankTemplate = (id: string) => id === blankComponentId || id ===
 
 export const builtInDefinitions = [
   {
-    kind: 'component', id: 'library-rf-gain', iconKey: 'amplifier', name: '射频增益器件（示例）', ports: poweredRfPorts,
-    parameters: [{ ...gain, defaultValue: { kind: 'fixed', value: 6 } }, ...rfDistortionParameters],
-    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
+    kind: 'component', id: 'library-rf-gain', iconKey: 'amplifier', name: '射频增益器件（示例）', fieldModel: 'linear-rf', ports: poweredRfPorts,
+    parameters: [{ ...gain, defaultValue: { kind: 'fixed', value: 6 } }, rfPhase, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), phaseDeg: parameter('rfPhase') }],
   },
   {
     kind: 'component', id: 'library-optical-source', iconKey: 'multiWavelengthSource', name: '双波长光源', ports: [
@@ -148,16 +149,16 @@ export const builtInDefinitions = [
       insertionLossDb: parameter('intrinsicLoss'), vPi: parameter('vPi'), biasDeg: parameter('biasDeg') }],
   },
   {
-    kind: 'component', id: 'library-pd', iconKey: 'photodiode', name: '光电探测器（PD）',
+    kind: 'component', id: 'library-pd', iconKey: 'photodiode', name: '光电探测器（PD）', fieldModel: 'square-law-pd',
     ports: [port('OPT_IN', '光输入', 'OPTICAL', 'in'), port('RF_OUT', '射频输出', 'RF', 'out'), fiveVoltInput],
     parameters: [{ id: 'receiver', name: '外接 50 Ω 时的接收结构', kind: 'enum', options: receiverModes, overridable: true, defaultValue: 'external50' },
       { ...numeric('responsivity', '响应度', 'A/W', { min: 0 }), valueKind: 'opticalValue', defaultValue: fixed(0.8) }, { ...numeric('response', '无源 PD 归一化幅频响应（缺省平坦）', 'dB'), valueKind: 'rfValue', defaultValue: fixed(0) },
-      { ...numeric('loadedGain', '有源接收机加载转换增益', 'V/W'), valueKind: 'rfValue' },
+      { ...numeric('loadedGain', '有源接收机加载转换增益', 'V/W'), valueKind: 'rfValue' }, rfPhase,
       numeric('darkCurrent', 'PD 暗电流', 'A', { min: 0 }), numeric('terminationK', '内部终端温度', 'K', { min: 0 }),
       { ...numeric('addedNoise', '加载输出附加 PSD', 'W/Hz', { min: 0 }), valueKind: 'rfValue' },
       { ...numeric('noiseZ', '已加载噪声跨阻', 'ohm', { min: 0 }), valueKind: 'rfValue' }],
     transfers: [{ kind: 'oe', fromPortId: 'OPT_IN', toPortId: 'RF_OUT', receiver: parameter('receiver'),
-      responsivity: parameter('responsivity'), responseDb: parameter('response'), loadedGain: parameter('loadedGain'),
+      responsivity: parameter('responsivity'), responseDb: parameter('response'), loadedGain: parameter('loadedGain'), phaseDeg: parameter('rfPhase'),
       darkCurrent: parameter('darkCurrent'), terminationK: parameter('terminationK'), addedNoisePsd: parameter('addedNoise'),
       noiseTransimpedance: parameter('noiseZ') }],
   },
@@ -205,15 +206,15 @@ export const builtInDefinitions = [
     transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', insertionLossDb: parameter('loss') }],
   },
   {
-    kind: 'component', id: 'library-rf-amplifier', iconKey: 'amplifier', name: '射频放大器', ports: poweredRfPorts,
-    parameters: [{ ...gain, valueKind: 'rfValue', defaultValue: fixed(5) },
+    kind: 'component', id: 'library-rf-amplifier', iconKey: 'amplifier', name: '射频放大器', fieldModel: 'linear-rf', ports: poweredRfPorts,
+    parameters: [{ ...gain, valueKind: 'rfValue', defaultValue: fixed(5) }, rfPhase,
       { ...numeric('nf', '噪声系数', 'dB', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(3) }, ...rfDistortionParameters],
-    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), nfDb: parameter('nf') }],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), phaseDeg: parameter('rfPhase'), nfDb: parameter('nf') }],
   },
   {
-    kind: 'component', id: 'library-rf-attenuator', iconKey: 'rfAttenuator', name: '射频衰减器', ports: rfPorts,
-    parameters: [{ ...attenuation, valueKind: 'rfValue', defaultValue: fixed(-3) }, ...rfDistortionParameters],
-    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
+    kind: 'component', id: 'library-rf-attenuator', iconKey: 'rfAttenuator', name: '射频衰减器', fieldModel: 'linear-rf', ports: rfPorts,
+    parameters: [{ ...attenuation, valueKind: 'rfValue', defaultValue: fixed(-3) }, rfPhase, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), phaseDeg: parameter('rfPhase') }],
   },
   {
     kind: 'component', id: 'library-dc-supply', iconKey: 'dcSupply', name: 'AC/DC 电源',
