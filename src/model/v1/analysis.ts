@@ -18,6 +18,13 @@ export type PhaseSettings = {
   measuredTotal?: readonly PhasePoint[];
   opticalWhiteProjection?: boolean;
 };
+export type SpectrumSettings = {
+  view: 'fixed' | 'scan';
+  coordinate: 'offset' | 'absolute' | 'wavelength';
+  targetGHz: number; bandEndGHz: number; sidebandGHz: number; carrierTHz?: number;
+  reference?: EndpointRef; referenceBasis: 'tone' | 'total'; referenceGHz: number;
+  waveformMaxGHz?: number; samples: number;
+};
 export type AnalysisExcitation = { inputPowerDbm?: number; opticalSources?: readonly OpticalSource[]; noiseBandwidthHz?: number; measurementNoisePsd?: number };
 
 export type FigureAxisControls = {
@@ -50,5 +57,6 @@ export type AnalysisConfiguration = {
   customWavelengthNm?: number;
   offsetHz?: number;
   phaseNoise?: PhaseSettings;
+  spectrum?: SpectrumSettings;
   excitation?: AnalysisExcitation;
 };

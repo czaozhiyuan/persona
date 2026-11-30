@@ -209,6 +209,9 @@ const phaseNoise = shape({ domain: oneOf('independent', 'correlated', 'multiple'
 }, { measuredTotal: phasePoints, opticalWhiteProjection: boolean });
 const analysisInputs = {
   offsetHz: number, phaseNoise,
+  spectrum: shape({ view: oneOf('fixed','scan'), coordinate: oneOf('offset','absolute','wavelength'), targetGHz: number,
+    bandEndGHz: number, sidebandGHz: number, referenceBasis: oneOf('tone','total'), referenceGHz: number, samples: number },
+    { reference: endpoint, carrierTHz: number, waveformMaxGHz: number }),
   scanParameters: list(shape({ instancePath, parameterId: text })), frequencyGHz: number, customWavelengthNm: number,
   excitation: shape({}, { inputPowerDbm: number, noiseBandwidthHz: number, measurementNoisePsd: number, opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
 };

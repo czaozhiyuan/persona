@@ -51,6 +51,7 @@ export const snapshotInfo = (run: FigureRun) => ({
   effective: run.task.control.effective,
   definition: run.task.input.definition,
   parameters: run.parameters,
+  ...(run.capture.analysis.spectrum && {diagnostics:run.task.points.flatMap(p=>p.diagnostics.map(d=>({x:p.x,...d}))) }),
 });
 export const formatNumber = (n: number) => Number(n.toPrecision(7)).toString();
 export const resultText = (r: SimulationResult) =>
@@ -135,7 +136,7 @@ export function observation(metric: ResultMetadata, modelId: string, linkId: str
   return {
     metricId: metric.id,
     target:
-      modelId === 'optical-port' || modelId === 'modulator-field' || modelId === 'microring'
+      modelId === 'optical-port' || modelId === 'port-spectrum' || modelId === 'modulator-field' || modelId === 'microring'
         ? { kind: 'port' as const, endpoint: endpoint ?? { instancePath: [], portId: '' } }
         : { kind: 'link' as const, linkId, ...((metric.portType === 'OPTICAL' || isLocalDistortion(metric.id)) && { endpoint }) },
   };
@@ -193,6 +194,7 @@ export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stal
     'conditions',
     'baseline_parameters',
     ...(includePhase ? ['ssb_contributions_dBc_per_Hz'] : []),
+    ...(series.some(s=>s.run.capture.analysis.spectrum) ? ['diagnostics'] : []),
   ]);
   for (const s of series) {
     const info = snapshotInfo(s.run),
@@ -221,6 +223,7 @@ export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stal
         conditions,
         i === 0 && s === series.find((first) => first.run === s.run) ? JSON.stringify(info.parameters) : '',
         ...(includePhase ? [r.phaseContributions ? JSON.stringify(r.phaseContributions) : ''] : []),
+        ...(series.some(s=>s.run.capture.analysis.spectrum) ? [JSON.stringify(p.diagnostics)] : []),
       ]);
     });
   }

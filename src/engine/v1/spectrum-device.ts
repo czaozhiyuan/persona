@@ -32,7 +32,7 @@ export type SpectrumDeviceModel = {
   evaluate(context: DeviceEvaluation): ReadonlyMap<string, DeviceSignal>;
 };
 export type SourceSignal = { endpoint: EndpointRef; signal: DeviceSignal };
-export const spectrumCatalogVersion = 'device-spectrum/5';
+export const spectrumCatalogVersion = 'device-spectrum/6';
 export const explicitSpectrumSource: SpectrumDeviceModel = {
   id:'explicit-output-source', version:'1',
   matches: ({definition}, sources) => sources.size > 0 &&
@@ -72,7 +72,7 @@ export type SpectrumProgress = { completed: number; total: number; device: Devic
 export type SpectrumRun = {
   diagnostics: SpectrumDiagnostic[]; devices: DeviceLog[];
   detections?: { endpoint: EndpointRef; reading: DetectorReading }[];
-  observations: { endpoint: EndpointRef; signal: DeviceSignal; waveform?: SteadyWaveform;
+  observations: { endpoint: EndpointRef; signal: DeviceSignal; detection?: DetectorReading; waveform?: SteadyWaveform;
     rfPower?: Extract<ReturnType<typeof rfStatistics>,{status:'ok'}>['value'] }[];
 };
 

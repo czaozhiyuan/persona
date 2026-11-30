@@ -29,6 +29,7 @@ export function createLinkOptions(project: Project) {
   };
   const showEndpoint = (ref: EndpointRef) => `${showPath(ref.instancePath)} / ${showPort(ref)}`;
   const endpoints: Option<EndpointRef>[] = [];
+  const rfEndpoints: Option<EndpointRef>[] = [];
   const opticalEndpoints: Option<EndpointRef>[] = [];
   const opticalSources: Option<EndpointRef>[] = [];
   const via: Option<RequiredEdge>[] = [];
@@ -41,6 +42,7 @@ export function createLinkOptions(project: Project) {
       const option = { key: signalPortKey(ref), label: showEndpoint(ref), value: ref };
       endpoints.push(option);
       if (port.type === 'OPTICAL') opticalEndpoints.push(option);
+      if (port.type === 'RF') rfEndpoints.push(option);
       if (port.type === 'OPTICAL' && supportsDirection(port.direction, definition.kind === 'component' ? 'out' : 'in')) {
         opticalSources.push(option);
       }
@@ -78,7 +80,7 @@ export function createLinkOptions(project: Project) {
   const labels = numberedNames(links.map(link => link.name));
   const namedLinks = links.map((link, index) => ({ value: link.id, label: labels[index] }));
   const endpointChoices = createEndpointChoices(resolver, endpoints);
-  return { endpointChoices, graph, showName, showPath, namedLinks, endpoints, opticalEndpoints, opticalSources, via, eo, oe, resolveNamedLink, showEndpoint, showPort };
+  return { endpointChoices, graph, showName, showPath, namedLinks, endpoints, rfEndpoints, opticalEndpoints, opticalSources, via, eo, oe, resolveNamedLink, showEndpoint, showPort };
 }
 
 export type LinkOptions = ReturnType<typeof createLinkOptions>;

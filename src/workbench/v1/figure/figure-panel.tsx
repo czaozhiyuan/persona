@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analysisModels, isLocalDistortion } from '../../../engine/v1/analysis-model';
+import { FixedSpectrum, SpectrumControls } from './spectrum-panel';
+import { defaultSpectrum, portAnalysisId } from '../../../engine/v1/port-observation';
 import { fieldAnalysisId } from '../../../engine/v1/field-reading';
 import SpectrumWorker from '../../../engine/v1/spectrum.worker?worker&inline';
 import { createAnalysisSweepRunner, prepareSweep, maxGridPoints, sweepExcitations } from '../../../engine/v1/analysis-sweep';
@@ -37,6 +39,7 @@ type Props = {
   project: Project;
   options: LinkOptions;
   selectedLink?: string;
+  spectrumTarget?: EndpointRef;
   locate: (ref: EndpointRef) => void;
 };
 
@@ -72,7 +75,7 @@ function EndpointSelect({
   );
 }
 
-export function FigurePanel({ store, project, options, selectedLink, locate }: Props) {
+export function FigurePanel({ store, project, options, selectedLink, spectrumTarget, locate }: Props) {
   const saved = (project.analyses ?? []).filter((a): a is FigureConfig => !!a.figure);
   const [initial] = useState(() =>
     defaultFigure(project.namedLinks?.find((l) => l.id === selectedLink) ?? project.namedLinks?.[0])
@@ -84,6 +87,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const [emptyTarget, setEmptyTarget] = useState<{ linkId: string; endpoint?: EndpointRef }>();
   const cfg = draft ?? stored ?? initial,
     f = cfg.figure;
+  const portModel = cfg.modelId === portAnalysisId && cfg.modelVersion === '1';
+  const fixed = portModel && cfg.spectrum?.view !== 'scan';
   const [gridRun, setGridRun] = useState<GridRun>();
   const [last, setLast] = useState<{ run: FigureRun; project: Project; key: string }>();
   const [retained, setRetained] = useState<FigureRun[]>([]);
@@ -91,7 +96,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const [longReplay, setLongReplay] = useState(false);
   const replayTask = useRef<SweepTask>(undefined);
   const runNumber = useRef(0);
-  const captures = f.second ? [] : (f.comparisons ?? []);
+  const captures = fixed || f.second ? [] : (f.comparisons ?? []);
   const captureKey = JSON.stringify([cfg.id, captures.map((c) => [c.id, c.time])]);
   useEffect(() => {
     for (const c of captures) runNumber.current = Math.max(runNumber.current, c.id);
@@ -247,7 +252,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     if (!calculation.definition || !runner.current) return;
     restore.current = false;
     try {
-      const names = cfg.observations.map((o) => model!.results.find((m) => m.id === o.metricId)?.name ?? o.metricId);
+      const names = cfg.observations.map(o => (model!.results.find(m => m.id === o.metricId)?.name ?? o.metricId)
+        + (portModel && o.target.endpoint ? ' · '+options.showEndpoint(o.target.endpoint) : ''));
       const task = runner.current.start(calculation.definition, (p) => {
         if (active.current?.taskId === p.taskId) setPhase('扫描中 ' + p.completed + ' / ' + p.total);
       });
@@ -300,11 +306,21 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     setError('');
     const shouldRestore = restore.current;
     restore.current = false;
-    if ((shouldRestore || f.auto) && calculation.definition && (calculation.count ?? 0) <= shortLimit) {
+    if (!fixed && (shouldRestore || f.auto) && calculation.definition && (calculation.count ?? 0) <= shortLimit) {
       const timer = setTimeout(() => startRef.current(), 300);
       return () => clearTimeout(timer);
     }
   }, [project, query, f.auto]);
+  useEffect(()=>{
+    if(!spectrumTarget)return;
+    const base=fixed?cfg:defaultFigure();
+    const optical=options.opticalEndpoints.some(p=>p.key===signalPortKey(spectrumTarget));
+    const entry={metricId:optical?'optical-target':'rf-target',target:{kind:'port' as const,endpoint:spectrumTarget}};
+    const entries=fixed?[...cfg.observations]:[];
+    if(!entries.some(o=>o.target.endpoint&&signalPortKey(o.target.endpoint)===signalPortKey(spectrumTarget))) entries.push(entry);
+    setId(base.id);setDraft({...base,name:fixed?base.name:'端口观察',modelId:portAnalysisId,modelVersion:'1',
+      observations:entries,spectrum:fixed?cfg.spectrum:defaultSpectrum,figure:{...base.figure,axis:'parameter'}});
+  },[spectrumTarget]);
   function chooseAnalysis(value: string) {
     setEmptyTarget(undefined);
     active.current?.cancel();
@@ -329,11 +345,19 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   function chooseModel(modelKey: string) {
     setEmptyTarget(undefined);
     const m = analysisModels.find((m) => m.id + '/' + m.version === modelKey)!;
+    if(m.id===portAnalysisId) {
+      const endpoint=options.opticalEndpoints[0]?.value;
+      const parameter=m.parameters(project).find(p=>p.scannable)?.binding;
+      edit({...cfg,modelId:m.id,modelVersion:m.version,excitation:undefined,spectrum:defaultSpectrum,
+        scanParameters:parameter?[parameter]:[],observations:[observation(m.results.find(r=>r.id==='optical-target')!,m.id,'',endpoint)],
+        figure:{...f,axis:'parameter',grid:'linear-count',start:'0',stop:'10',spacing:'11',second:undefined,comparisons:undefined}});
+      return;
+    }
     if (m.id === 'microring') {
       const selected = ringPorts.find(p => p.value.portId === 'THROUGH')?.value;
       const item = selected && store.resolveInstance(selected.instancePath);
       const preset = item && spectrumResult(() => ringScanOffsets(readRing(item)));
-      edit({ ...cfg, modelId: m.id, modelVersion: m.version, excitation: {}, frequencyGHz: 0, scanParameters: undefined,
+      edit({ ...cfg, spectrum:undefined, modelId: m.id, modelVersion: m.version, excitation: {}, frequencyGHz: 0, scanParameters: undefined,
         observations: [observation(m.results[0],m.id,'',selected)],
         figure: { ...f, second: undefined, axis: 'frequencyGHz', grid: 'list', scale: 'linear', list: preset?.status === 'ok' ? preset.value.join(', ') : '0' } });
       return;
@@ -345,6 +369,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     edit({
       ...cfg,
       modelId: m.id,
+      spectrum: undefined,
       modelVersion: m.version,
       ...(m.id === 'ssb-phase' ? { offsetHz: cfg.offsetHz ?? 1000, figure: { ...f, second: undefined, axis: 'offsetHz', grid: 'list', list: '100, 1000, 10000' } }
         : f.axis === 'offsetHz' || f.second?.axis === 'offsetHz' ? { figure: { ...f, second: undefined, axis: 'frequencyGHz', grid: 'linear-count', start: '0', stop: '10', spacing: '11' } } : {}),
@@ -369,7 +394,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     });
   }
   function save() {
-    if (!calculation.definition) return;
+    if (!(fixed ? cfg.observations.length && cfg.observations.every(o=>o.target.endpoint?.portId) : calculation.definition)) return;
     const change = store.commit((p) => ({
       ...p,
       analyses: [...(p.analyses ?? []).filter((a) => a.id !== cfg.id), cfg],
@@ -402,7 +427,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               </option>
             )}
             <optgroup label="分析激励">
-              {Object.entries(sweepExcitations).filter(([id]) => microring || model?.id === fieldAnalysisId ? id === 'frequencyGHz' : id !== 'offsetHz' || model?.id === 'ssb-phase').map(([id, x]) => (
+              {Object.entries(sweepExcitations).filter(([id]) => portModel ? false : microring || model?.id === fieldAnalysisId ? id === 'frequencyGHz' : id !== 'offsetHz' || model?.id === 'ssb-phase').map(([id, x]) => (
                 <option key={id} value={id}>
                   {microring ? '相对参考谐振的光频偏' : x.name} ({x.unit})
                 </option>
@@ -447,7 +472,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           Figure 名称
           <input value={cfg.name} onChange={(e) => edit({ ...cfg, name: e.target.value })} />
         </label>
-        <button disabled={!cfg.name.trim() || !calculation.definition || (!draft && !!stored)} onClick={save}>
+        <button disabled={!cfg.name.trim() || (fixed ? !cfg.observations.length || cfg.observations.some(o=>!o.target.endpoint?.portId) : !calculation.definition) || (!draft && !!stored)} onClick={save}>
           保存分析设置
         </button>
       </div>
@@ -543,7 +568,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         {microring && <label>相对参考谐振的光频偏 (GHz)
           <input type="number" step="any" value={cfg.frequencyGHz ?? ''} onChange={e => edit({ ...cfg,
             frequencyGHz: e.target.value === '' ? undefined : e.target.valueAsNumber })} /></label>}
-        {!microring && cfg.modelId !== fieldAnalysisId && <EndpointSelect
+        {!portModel && !microring && cfg.modelId !== fieldAnalysisId && <EndpointSelect
           label="激励光源"
           items={options.opticalSources}
           current={source?.endpoint}
@@ -575,11 +600,12 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
             />
           </div>
         )}
-        <label>扫描维度
+        {portModel && <SpectrumControls cfg={cfg} edit={edit} options={options} locate={locate}/>}
+        {!fixed && <><label>扫描维度
           <select value={f.second ? 'two' : 'one'} onChange={e => {
             if (e.target.value === 'one') setting({ second: undefined });
             else edit({ ...cfg, observations: cfg.observations.slice(0, 1), figure: { ...f, second: {
-              axis: microring || cfg.modelId === fieldAnalysisId ? (f.axis === 'parameter' ? 'frequencyGHz' : 'parameter') : f.axis === 'inputPowerDbm' ? 'frequencyGHz' : 'inputPowerDbm', grid: 'linear-count',
+              axis: portModel ? 'parameter' : microring || cfg.modelId === fieldAnalysisId ? (f.axis === 'parameter' ? 'frequencyGHz' : 'parameter') : f.axis === 'inputPowerDbm' ? 'frequencyGHz' : 'inputPowerDbm', grid: 'linear-count',
               start: '0', stop: '12', spacing: '13', list: '1, 2, 10', scale: 'linear', colorScale: 'linear',
             } } });
           }}>
@@ -587,12 +613,13 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           </select>
         </label>
         {axisSelect('X', f, binding)}
-        {f.second && axisSelect('Y', f.second, f.second.binding)}
+        {f.second && axisSelect('Y', f.second, f.second.binding)}</>}
       </div>
       {cfg.modelId === 'ssb-phase' && <PhaseFields config={cfg.phaseNoise ?? defaultPhase} offset={cfg.offsetHz}
         trace={link ? options.resolveNamedLink(link, { opticalSources: cfg.excitation?.opticalSources?.map(s => ({ ...s.endpoint, channelId: s.channelId })) }).trace : undefined}
         setOffset={offsetHz => edit({ ...cfg, offsetHz })} change={phaseNoise => edit({ ...cfg, phaseNoise })}/>}
-      <fieldset className="figure-legend">
+      {fixed ? <FixedSpectrum key={cfg.id} cfg={cfg} project={project} store={store} edit={edit}/> : <>
+      {!portModel && <fieldset className="figure-legend">
         <legend>{second ? '结果指标' : 'Y 指标'}</legend>
         {model?.results.map((m) => (
           <label key={m.id}>
@@ -606,8 +633,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
             {m.name} ({m.unit})
           </label>
         ))}
-      </fieldset>
-      {cfg.observations.map((o, index) => {
+      </fieldset>}
+      {!portModel && cfg.observations.map((o, index) => {
         const metric = model?.results.find(m => m.id === o.metricId);
         if (!metric || (metric.portType !== 'OPTICAL' && !isLocalDistortion(metric.id))) return null;
         const localRf = isLocalDistortion(metric.id);
@@ -704,7 +731,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         scale={f.scale}
         hidden={f.hiddenMetrics}
         setHidden={(hiddenMetrics) => setting({ hiddenMetrics })}
-      />}
+      />}</>}
     </section>
   );
 }
