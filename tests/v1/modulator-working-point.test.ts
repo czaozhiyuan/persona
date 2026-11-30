@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createConversionBudget } from '../../src/engine/v1/conversion-budget';
+import { createAnalysisSweepRunner } from '../../src/engine/v1/analysis-sweep';
+import { createProjectStore } from '../../src/state/v1/project-store';
 import { analysisModels, solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
 import type { BudgetMetric } from '../../src/engine/v1/budget-metric';
 import type { ParameterValue } from '../../src/model/v1/parameters';
@@ -175,6 +177,35 @@ test('optical-only readings distinguish unmatched DML channels from ordinary emi
     const ordinary = run('DWDM_CH29', undefined, 'laser').results[0].result;
     assert.equal(ordinary.status,'ok'); near(ordinary.value,17);
   }
+});
+
+test('generic one-dimensional scans resolve MZM bias and DML drive and retain both modulation metrics per point', async () => {
+  const project = example(), store = createProjectStore(project), runner = createAnalysisSweepRunner(store);
+  const before = store.getSnapshot();
+  for (const [id, parameterId, values] of [['mzm','biasDeg',[0,90,180]], ['dml','currentDrive',[.01,.02,.04]]] as const) {
+    const binding = {instancePath:[id],parameterId};
+    const analysis = {id:'scan',name:id,modelId:'link-budget',modelVersion:'1',scanParameters:[binding],
+      frequencyGHz:1,excitation:{inputPowerDbm:-10},observations:['modulation-slope','modulation-depth'].map(metricId => ({
+        metricId,target:{kind:'link' as const,linkId:id+'-link',endpoint:{instancePath:[id],portId:'OPT_OUT'}}
+      }))};
+    const run = runner.start({analysis, axis:{kind:'parameter',binding}, sampling:{mode:'list',values}});
+    await run.done;
+    assert.equal(run.status,'complete'); assert.deepEqual(run.points.map(p => p.x),values);
+    for (const point of run.points) {
+      const check = solveAnalysisPoint(project,analysis,[{binding,value:f(point.x)}]);
+      assert.deepEqual(point.results,check.results);
+      const [slope,depth] = point.results.map(x => x.result);
+      assert.equal(slope.status,'ok');
+      if (id === 'dml') {
+        near(slope.value, .15 * point.x); assert.equal(depth.status,'ok'); near(depth.value, .1 * slope.value / .00345);
+      } else if (point.x === 180) {
+        assert.equal(slope.value,0); assert.equal(depth.status,'outside-domain');
+      } else {
+        assert.equal(depth.status,'ok'); near(depth.value, point.x === 0 ? 0 : .1 * Math.PI / 5);
+      }
+    }
+  }
+  runner.dispose(); assert.equal(store.getSnapshot(),before);
 });
 
 test('selectors expose units, controllable parameters and independent metrics after JSON reopening', () => {
