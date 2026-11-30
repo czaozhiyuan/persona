@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { canonicalHz, conjugateLines, convolveLines, frequencyStepHz, mergeLines, sampleFourier, shiftLines, spectrumResult } from '../../src/engine/v1/discrete-fourier';
+import type { SpectrumResult } from '../../src/engine/v1/discrete-fourier';
+import { combineOpticalFields, opticalBeatSpectrum, opticalMeanPower, rfStatistics } from '../../src/engine/v1/signal-spectrum';
+import type { OpticalField } from '../../src/engine/v1/signal-spectrum';
+import { limitOpticalSidebands } from '../../src/engine/v1/spectrum-limits';
+
+const reference = { plane: 'test output', impedanceOhm: 50 };
+const carrierHz = 193e12;
+const line = (frequencyHz: number, re: number, im = 0) => ({ frequencyHz, amplitude: { re, im } });
+const close = (a: number, b: number, absolute = 1e-12) => assert.ok(Math.abs(a-b) <= absolute, `${a} vs ${b}`);
+function ok<T>(result: SpectrumResult<T> | { status: 'log-zero' }): T {
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  return result.value;
+}
+const field = (lines: OpticalField['lines'], coherenceId?: string, polarization = 'x'): OpticalField =>
+  ({ carrierHz, polarization, coherenceId, lines });
+
+test('signed additive frequency keys merge arithmetic aliases, preserve narrow offsets and raw Hz', () => {
+  const calculated = (0.1 + 0.2) * 1e9;
+  const a = mergeLines([line(calculated, 1, 2), line(0.3e9, -1, 3), line(0.3e9 + 1000, 4)]);
+  assert.deepEqual(a.map(l => [l.frequencyHz, l.amplitude]), [[3e8, {re:0,im:5}], [3e8+1000, {re:4,im:0}]]);
+  const raw = mergeLines([line(calculated, 1)])[0];
+  assert.equal(raw.rawHz, calculated);
+  assert.ok(Math.abs(raw.frequencyHz-calculated) <= frequencyStepHz/2);
+  assert.equal(canonicalHz(-frequencyStepHz/2), -frequencyStepHz);
+  assert.equal(canonicalHz(frequencyStepHz/2), frequencyStepHz);
+  assert.equal(mergeLines([line(1,1), line(1.02,1)]).length, 2);
+  assert.equal(spectrumResult(() => canonicalHz(193e12)).status, 'outside-domain');
+});
+
+test('complex convolution, conjugation and signed steady-state reconstruction', () => {
+  const x = [line(0,0,1),line(3,2)];
+  const y = [line(-3,0,-1),line(0,3)];
+  const product = convolveLines(x,y);
+  assert.deepEqual(product.map(l=>[l.frequencyHz,l.amplitude]), [[-3,{re:1,im:0}],[0,{re:0,im:1}],[3,{re:6,im:0}]]);
+  const at = sampleFourier(x,1/12), conj = sampleFourier(conjugateLines(x),1/12);
+  close(at.re,0); close(at.im,3); close(conj.re,0); close(conj.im,-3);
+  assert.deepEqual(shiftLines(x,-3).map(l=>l.frequencyHz),[-3,0]);
+  assert.match(JSON.stringify(spectrumResult(() => convolveLines(x,y,3))), /numerical-failure.*4.*3/);
+});
+
+test('RF single/double-sided RMS, negative DC and phase-quadrature tone', () => {
+  const lines = [line(0,-1),line(2e9,0,-.5),line(-2e9,0,.5)];
+  const stats = ok(rfStatistics({reference, lines}));
+  assert.deepEqual(stats.tones,[{frequencyHz:2e9, peakV:1, powerW:.01}]);
+  close(stats.totalPowerW,.03); close(stats.rmsV,Math.sqrt(1.5));
+  const samples = Array.from({length:64},(_,i)=>sampleFourier(lines,i/(64*2e9)));
+  for (const s of samples) close(s.im,0);
+  close(Math.sqrt(samples.reduce((s,v)=>s+v.re**2,0)/64),stats.rmsV);
+  assert.equal(rfStatistics({reference, lines:[line(1,.5)]}).status,'outside-domain');
+  assert.equal(rfStatistics({reference, lines:[line(0,0,1)]}).status,'outside-domain');
+  assert.equal(rfStatistics({reference}).status,'missing');
+  assert.equal(ok(rfStatistics({reference, lines:[]})).totalPowerW,0);
+});
+
+test('beat coefficients preserve phase and difference through a change of optical reference', () => {
+  const f = 1e9;
+  const fields = [field([line(f,2)],'laser'), { ...field([line(f,0,3)],'laser'), carrierHz:carrierHz+1000 }];
+  const signal = { fields, reference };
+  const rebased = ok(combineOpticalFields(signal,carrierHz+1e12));
+  const beats = ok(opticalBeatSpectrum(signal));
+  assert.deepEqual(beats.lines.map(l=>[l.frequencyHz,l.amplitude]), [
+    [-1000,{re:0,im:-6}], [0,{re:13,im:0}], [1000,{re:0,im:6}]]);
+  assert.deepEqual(ok(opticalBeatSpectrum(rebased)).lines,beats.lines);
+  const intensity = sampleFourier(beats.lines,1/4000);
+  close(intensity.re,1); close(intensity.im,0);
+  assert.deepEqual(JSON.parse(JSON.stringify(rebased)),rebased);
+  assert.deepEqual(structuredClone(beats),beats);
+  const fractional = {reference, fields: [field([line(0,1)],'laser'),field([line(0,1)],'laser')].map((g,i) =>
+    ({...g,carrierHz: 20e12 + i * 0.01953125}))};
+  const changedReference = ok(combineOpticalFields(fractional, 20e12 + 0.01171875));
+  assert.deepEqual(ok(opticalBeatSpectrum(changedReference)).lines,ok(opticalBeatSpectrum(fractional)).lines);
+});
+
+test('unknown relative phase yields mean power but no deterministic interference spectrum', () => {
+  const a = field([line(0,1)]);
+  for(const b of [field([line(0,-1)]),field([line(0,-1)],'other')]) {
+    assert.equal(ok(opticalMeanPower({fields:[a,b], reference})),2);
+    assert.equal(opticalBeatSpectrum({fields:[a,b], reference}).status,'unsupported');
+  }
+  const orthogonal = field([line(0,-1)],undefined,'y');
+  assert.equal(ok(opticalBeatSpectrum({fields:[a,orthogonal],reference})).lines[0].amplitude.re,2);
+  assert.equal(opticalBeatSpectrum({reference}).status,'missing');
+  assert.equal(ok(opticalMeanPower({fields:[],reference})),0);
+  const failed = opticalBeatSpectrum({reference,fields:[field([line(0,NaN)])]});
+  assert.equal(failed.status,'numerical-failure');
+  assert.deepEqual(JSON.parse(JSON.stringify(failed)),failed);
+});
+
+test('cos⁴ modulated optical field converges with order and solve bandwidth; null uses absolute error', () => {
+  // cos⁴(π f t) = 3/8 + (1/2)cos(2π f t) + (1/8)cos(4π f t).
+  const f = 1e6;
+  const terms = [1/16,1/4,3/8,1/4,1/16].map((c,i)=>({...line((i-2)*f,c),order:i-2}));
+  const limits = {maxOrder:1,maxAbsOffsetHz:f,maxLines:5,absoluteErrorPowerW:1e-12};
+  const small = ok(limitOpticalSidebands(terms,limits,0));
+  assert.equal(small.convergence,'target-not-met'); close(small.discardedPowerW,1/128);
+  assert.deepEqual(small.droppedOrders,[-2,2]);
+  const narrow = ok(limitOpticalSidebands(terms,{...limits,maxOrder:2},0));
+  assert.equal(narrow.bandwidthDropped,2);
+  const wide = {...limits,maxOrder:2,maxAbsOffsetHz:2*f};
+  const complete = ok(limitOpticalSidebands(terms,wide,0));
+  assert.equal(complete.convergence,'converged'); close(complete.discardedPowerW,0);
+  for (const t of [0,1/(4*f),1/(2*f)]) close(sampleFourier(complete.lines,t).re,Math.cos(Math.PI*f*t)**4);
+  assert.equal(ok(limitOpticalSidebands(terms,wide)).convergence,'unknown-tail');
+  const capped = ok(limitOpticalSidebands(terms,{...wide,maxLines:1},0));
+  assert.equal(capped.lineLimitDropped,4); assert.equal(capped.convergence,'target-not-met');
+  close(capped.discardedPowerW,17/128);
+  const cancelOrders = [{...line(f,3),order:4},{...line(f,-3),order:-3}];
+  const cancelled = ok(limitOpticalSidebands(cancelOrders,limits,0));
+  close(cancelled.discardedPowerW,0); assert.deepEqual(cancelled.droppedOrders,[-3,4]);
+  const outside = field([line(100*f,1),line(101*f,2)]);
+  const inDisplay = ok(opticalBeatSpectrum({fields:[outside],reference})).lines.filter(l=>Math.abs(l.frequencyHz)<=f);
+  assert.deepEqual(inDisplay.map(l=>l.amplitude.re),[2,5,2]);
+});
