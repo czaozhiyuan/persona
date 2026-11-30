@@ -9,7 +9,7 @@ export type ObservationTarget =
   | { kind: 'port'; endpoint: EndpointRef };
 
 export type AnalysisObservation = { metricId: string; target: ObservationTarget };
-export type AnalysisExcitation = { inputPowerDbm?: number; opticalSources?: readonly OpticalSource[] };
+export type AnalysisExcitation = { inputPowerDbm?: number; opticalSources?: readonly OpticalSource[]; noiseBandwidthHz?: number; measurementNoisePsd?: number };
 
 export type FigureControls = {
   axis: 'parameter' | 'frequencyGHz' | 'inputPowerDbm' | 'opticalPowerDbm';

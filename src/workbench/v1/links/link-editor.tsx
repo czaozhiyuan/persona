@@ -125,7 +125,9 @@ export function LinkEditor({ store, options, selected, result, budget, point, co
   const trialControls = <div className="v1-trial-controls">
     <span role="status">{trialSaved ? '已存入工程' : '仅本次试算'}</span>
     <button type="button" onClick={saveTrial} disabled={!!draft || trialSaved
-      || !Number.isFinite(conditions.frequencyGHz) || conditions.frequencyGHz < 0 || conditions.frequencyGHz > 67}>保存试算条件</button>
+      || !Number.isFinite(conditions.frequencyGHz) || conditions.frequencyGHz < 0 || conditions.frequencyGHz > 67
+      || (conditions.noiseBandwidthHz !== undefined && conditions.noiseBandwidthHz <= 0)
+      || (conditions.measurementNoisePsd !== undefined && conditions.measurementNoisePsd < 0)}>保存试算条件</button>
     {draft && <span>先保存链路，再保存试算条件。</span>}
   </div>;
   const diagnostics = result && <Diagnostics result={result} showEndpoint={options.showEndpoint} locate={locate} />;
@@ -206,7 +208,8 @@ export function LinkEditor({ store, options, selected, result, budget, point, co
         : point && <LinkBudgetPanel trialControls={trialControls} diagnostics={diagnostics} single={point} link={selected} budget={budget} conditions={conditions} labels={options} locate={locate}
           hasRfInput={fromDomain === 'RF'}
           frequency={conditions.frequencyGHz} setFrequency={frequencyGHz => setConditions({ ...conditions, frequencyGHz })}
-          setInputPower={inputPowerDbm => setConditions({ ...conditions, inputPowerDbm })} />}
+          setInputPower={inputPowerDbm => setConditions({ ...conditions, inputPowerDbm })}
+          setNoiseCondition={(key, value) => setConditions({ ...conditions, [key]: value })} />}
     </>}
   </section>;
 }

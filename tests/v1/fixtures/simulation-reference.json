@@ -34,6 +34,34 @@
   },
   "vectors": [
     {
+      "id": "physical-noise-parallel",
+      "classification": "physical-reference",
+      "source": "#287: one-sided detector current PSD, |Zeff|²/Rload and Ntotal=G*kB*T0+Nadded",
+      "domain": "White PSD, linear link, loaded RF output; external measurement receiver excluded.",
+      "receiver": "parallel50",
+      "constants": "SI",
+      "inputs": {
+        "gain": { "value": -20, "unit": "dB" },
+        "photo": { "value": 0.001, "unit": "A" },
+        "dark": { "value": 0, "unit": "A" },
+        "rin": { "value": -150, "unit": "dB/Hz" },
+        "z": { "value": 25, "unit": "ohm" },
+        "load": { "value": 50, "unit": "ohm" },
+        "temperature": { "value": 290, "unit": "K" }
+      },
+      "expected": {
+        "shot": { "value": 3.204353268e-22, "unit": "A²/Hz", "tolerance": "relative-linear" },
+        "rin": { "value": 1e-21, "unit": "A²/Hz", "tolerance": "relative-linear" },
+        "shotOut": { "value": 4.005441585e-21, "unit": "W/Hz", "tolerance": "relative-linear" },
+        "rinOut": { "value": 1.25e-20, "unit": "W/Hz", "tolerance": "relative-linear" },
+        "kT": { "value": 4.0038821e-21, "unit": "W/Hz", "tolerance": "relative-linear" },
+        "added": { "value": 2.0509323685e-20, "unit": "W/Hz", "tolerance": "relative-linear" },
+        "total": { "value": 2.0549362506e-20, "unit": "W/Hz", "tolerance": "relative-linear" },
+        "nf": { "value": 27.103170729, "unit": "dB", "tolerance": "absolute-dB" }
+      },
+      "notes": "No extra 1/2 on DML RIN. Source term uses 290 K; only the internal 50 ohm termination contributes kB*Tdevice. No fixed 174 dB offset."
+    },
+    {
       "id": "physical-dsb-dispersion",
       "classification": "physical-reference",
       "source": "#290 analytical first null with exact SI speed of light",

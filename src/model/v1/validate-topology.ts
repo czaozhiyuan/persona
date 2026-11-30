@@ -85,6 +85,9 @@ export function validateNamedLinks(
       const { frequencyGHz, inputPowerDbm, opticalSources } = link.trial;
       requireValid(Number.isFinite(frequencyGHz) && frequencyGHz >= 0 && frequencyGHz <= 67
         && (inputPowerDbm === undefined || Number.isFinite(inputPowerDbm)), `${context}：试算频率或射频输入功率无效`);
+      const { noiseBandwidthHz, measurementNoisePsd } = link.trial;
+      requireValid(noiseBandwidthHz === undefined || Number.isFinite(noiseBandwidthHz) && noiseBandwidthHz > 0, `${context}：噪声带宽须为有限正数`);
+      requireValid(measurementNoisePsd === undefined || Number.isFinite(measurementNoisePsd) && measurementNoisePsd >= 0, `${context}：仪器 PSD 须非负`);
       const sourceKeys = new Set<string>();
       for (const { endpoint, channelId, powerDbm } of opticalSources ?? []) {
         const owner = definitionAtPath(endpoint.instancePath);

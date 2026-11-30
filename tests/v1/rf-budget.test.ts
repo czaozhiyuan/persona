@@ -76,6 +76,9 @@ test('a local or named RF budget uses actual instance gain, linear Friis weighti
   assert.equal(value(result.gainDb), 15);
   assert.equal(value(result.powerDbm), -5);
   assert.ok(Math.abs(value(result.nfDb) - 3.6047) < 0.001);
+  assert.ok(result.noise);
+  assert.ok(Math.abs(value(result.noise.nfDb) - value(result.nfDb)) < 1e-12);
+  assert.equal(result.noise.contributions.filter(term => term.category === 'dut').length, 2);
   assert.deepEqual(result.stages.map(item => value(item.powerDbm)), [-20, -20, -10, -10, -5, -5]);
   assert.deepEqual(result.stages.map(item => value(item.cumulativeGainDb)), [0, 0, 10, 10, 15, 15]);
   assert.deepEqual(result.stages.flatMap(item => item.incoming?.device ? [value(item.incoming.device.nfDb)] : []), [3, 6]);

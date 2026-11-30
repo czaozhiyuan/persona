@@ -9,7 +9,8 @@ export function projectFileName(projectName: string) {
 }
 
 export function sameTrial(saved: LinkTrial | undefined, current: LinkTrial): boolean {
-  if (!saved || saved.frequencyGHz !== current.frequencyGHz || saved.inputPowerDbm !== current.inputPowerDbm) return false;
+  if (!saved || saved.frequencyGHz !== current.frequencyGHz || saved.inputPowerDbm !== current.inputPowerDbm
+    || saved.noiseBandwidthHz !== current.noiseBandwidthHz || saved.measurementNoisePsd !== current.measurementNoisePsd) return false;
   const sources = current.opticalSources ?? [];
   const previous = saved.opticalSources ?? [];
   const key = (source: NonNullable<LinkTrial['opticalSources']>[number]) =>

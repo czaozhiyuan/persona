@@ -1,4 +1,6 @@
 import { createPathNames } from './path-names';
+import { cascadeNoise, rfNoiseStage, type LinkNoise, type NoiseStage } from './link-noise';
+import { conversionNoise } from './conversion-noise';
 import type { OpticalChannelId } from '../../model/v1/channels';
 import { loadedResponse } from './receiver-response';
 import { dmlEmission, dmlReception, loadedOpticalGain } from './dml-response';
@@ -50,7 +52,7 @@ type ExternalRfStage = ReturnType<typeof resolveRfStage> & {
 
 type Diagnostic = {
   code: Exclude<PathResult['status'], 'resolved'> | 'invalid_frequency' | 'incomplete_conversion'
-    | 'optical_supply' | 'missing_gain';
+    | 'optical_supply' | 'missing_gain' | 'noise_limit';
   reason: string;
   endpoint?: EndpointRef;
 };
@@ -62,7 +64,8 @@ export function loadedVoltages(power: BudgetMetric<'dBm'>) {
 }
 
 export type ConversionBudget = {
-  status: 'partial' | 'error';
+  status: 'valid' | 'partial' | 'error';
+  noise?: LinkNoise;
   frequencyGHz: number;
   gainDb: BudgetMetric<'dB'>;
   nfDb: BudgetMetric<'dB'>;
@@ -82,7 +85,7 @@ const supplyFailure = {
   search_limit: '供光路径搜索超出资源上限。',
 };
 
-const noNf = () => unavailable('dB', '跨域链路未建模噪声系数。');
+
 const beyondSmallSignal = (depth: BudgetMetric<'ratio'>) => depth.availability === 'available' && depth.value > 0.3;
 
 export function createConversionPathBudget(graph: SignalGraph, { workingPointOutsideBand = false } = {}) {
@@ -117,9 +120,10 @@ export function createConversionPathBudget(graph: SignalGraph, { workingPointOut
     const diagnostics: Diagnostic[] = [];
     const segments: ConversionSegment[] = [];
     const rfStages: ExternalRfStage[] = [];
+    const noiseStages: NoiseStage[] = [];
 
     function failed(problem: Diagnostic): ConversionBudget {
-      return { status: 'error', frequencyGHz, gainDb: unavailable('dB', problem.reason), nfDb: noNf(),
+      return { status: 'error', frequencyGHz, gainDb: unavailable('dB', problem.reason), nfDb: unavailable('dB', problem.reason),
         powerDbm: unavailable('dBm', problem.reason), rfPorts, segments, rfStages, diagnostics: [problem] };
     }
     const inBand = isRfFrequency(frequencyGHz);
@@ -231,16 +235,27 @@ export function createConversionPathBudget(graph: SignalGraph, { workingPointOut
           gain = unavailable('dB', reason, gain.failure);
           diagnostics.push({ code: 'missing_gain', endpoint: missingAt, reason });
         }
+        const extrapolated = largeDrive || beyondSmallSignal(modulationDepth);
+        let limit: NoiseStage['limit'];
+        if (modulationDepth.availability === 'unavailable') {
+          limit = { endpoint: eoInput, failure: modulationDepth.failure ?? 'missing', reason: modulationDepth.reason };
+        } else if (extrapolated) {
+          limit = { endpoint: eoInput, failure: 'outside-domain', reason: '调制超出小信号范围，无法合成该工作点的整链噪声。' };
+        }
+        noiseStages.push({ gainDb: gain, limit,
+          terms: conversionNoise(pd, detector, pdInput, edge.to.ref, optical, averageCurrent, frequencyGHz,
+          ref => instances.get(JSON.stringify(ref.instancePath))) });
         const inputRating = checkInputRating(eoInput, edge.from.definition.inputRating, powerDbm);
         gainDb = addGain(gainDb, gain);
         powerDbm = addGain(powerDbm, gain);
         segments.push({ eoEdgeIndex: i, oeEdgeIndex: oeIndex, eoOutput: edge.to.ref, pdInput, channelId, optical, pdPowerDbm, inputRating,
           transmitter, responsivity: rho, gainDb: gain, rfOutputDbm: powerDbm, modulationDepth, averageCurrent,
-          extrapolated: largeDrive || beyondSmallSignal(modulationDepth) });
+          extrapolated });
         i = oeIndex;
       } else if (source.transfer.kind === 'rf') {
         const instance = instances.get(JSON.stringify(edge.from.ref.instancePath));
         const values = resolveRfStage(source.transfer, instance, frequencyGHz);
+        noiseStages.push(rfNoiseStage(edge.to.ref, values.gainDb, values.nfDb));
         const rating = checkInputRating(edge.from.ref, edge.from.definition.inputRating, powerDbm);
         gainDb = addGain(gainDb, values.gainDb);
         powerDbm = addGain(powerDbm, values.gainDb);
@@ -270,7 +285,14 @@ export function createConversionPathBudget(graph: SignalGraph, { workingPointOut
     const hasResults = !!partialDml || continuousWave?.optical.powerDbm.availability === 'available' || gainDb.availability === 'available' || segments.some(segment =>
       segment.optical && segment.optical.status !== 'error' || segment.gainDb.availability === 'available')
       || rfStages.some(stage => stage.gainDb.availability === 'available' || stage.nfDb.availability === 'available');
-    return { status: hasResults ? 'partial' : 'error', frequencyGHz, gainDb, powerDbm, nfDb: noNf(), rfPorts, segments, rfStages, partialDml, continuousWave, diagnostics };
+    if (blocked && noiseStages.length) noiseStages.push({ gainDb: unavailable('dB', blocked.reason), terms: [{ name: '不完整路径',
+      endpoint: blocked.endpoint ?? trace.steps.at(-1)!.port.ref, psd: unavailable('W/Hz', blocked.reason) }] });
+    const noise = noiseStages.length ? cascadeNoise(noiseStages, first.port.ref, trace.steps.at(-1)!.port.ref, input.noiseBandwidthHz, input.measurementNoisePsd) : undefined;
+    for (const limit of noise?.limits ?? []) diagnostics.push({ code: 'noise_limit', endpoint: limit.endpoint, reason: limit.reason });
+    const nfDb = blocked ? unavailable('dB', blocked.reason) : noise?.nfDb ?? unavailable('dB', '缺少完整的射频转换段。');
+    const status = nfDb.availability === 'available' && powerDbm.availability === 'available' && gainDb.availability === 'available'
+      ? 'valid' : hasResults ? 'partial' : 'error';
+    return { status, frequencyGHz, gainDb, powerDbm, nfDb, noise, rfPorts, segments, rfStages, partialDml, continuousWave, diagnostics };
   };
 }
 

@@ -38,6 +38,13 @@ const opticalPower = metric('optical-power', '光功率', 'dBm', '标准光通�
 const current = metric('pd-current', 'PD 平均电流', 'A', '光电探测', 'OPTICAL', { plane: '探测器光输入' });
 const slope = metric('modulation-slope', '光功率调制斜率', 'W/V', '加载电压小信号导数', 'OPTICAL', { plane: '调制器光输出' });
 const depth = metric('modulation-depth', '调制深度', 'ratio', '基波光功率峰值与平均值之比', 'OPTICAL', { plane: '调制器光输出' });
+const noiseMetrics = [
+  metric('noise-figure', '噪声系数 NF', 'dB', 'T0 = 290 K，单边 PSD', 'RF', { plane: '加载输入至输出', impedanceOhm: 50 }),
+  metric('noise-output-psd', '含源总输出噪声 PSD', 'W/Hz', '单边 PSD', 'RF', { plane: '加载输出', impedanceOhm: 50 }),
+  metric('noise-added-psd', 'DUT 附加噪声 PSD', 'W/Hz', '单边 PSD', 'RF', { plane: '加载输出', impedanceOhm: 50 }),
+  metric('noise-input-psd', '输入折算总噪声 PSD', 'W/Hz', '单边 PSD', 'RF', { plane: '加载输入', impedanceOhm: 50 }),
+  metric('noise-power', '带内总噪声功率', 'W', '等效噪声带宽内白噪声积分', 'RF', { plane: '加载输出', impedanceOhm: 50 }),
+];
 const absent = (reason: string): InputProblem => ({ failure: 'missing', reason });
 const unsupported = (reason: string): InputProblem => ({ failure: 'unsupported', reason });
 const same = (a: EndpointRef, b: EndpointRef) => a.portId === b.portId && JSON.stringify(a.instancePath) === JSON.stringify(b.instancePath);
@@ -65,6 +72,16 @@ function prepareLink(project: Project, excitation: AnalysisExcitation, { frequen
       cache.set(link.id, point);
     }
     if (point.kind === 'unresolved') return { failure: ['not_rf','feedback_loop'].includes(point.pathIssue.status) ? 'unsupported' : 'missing', reason: point.pathIssue.reason };
+    if (noiseMetrics.some(m => m.id === metricId)) {
+      if (target.endpoint && !same(target.endpoint, link.to)) return unsupported('噪声预算绑定到链路终点。');
+      if (metricId === 'noise-figure') return point.nfDb;
+      const noise = point.noise;
+      if (!noise) return absent('缺少完整噪声路径。');
+      if (metricId === 'noise-output-psd') return noise.totalPsd;
+      if (metricId === 'noise-added-psd') return noise.addedPsd;
+      if (metricId === 'noise-input-psd') return noise.inputPsd;
+      return noise.integratedPower ?? absent('请设置等效噪声带宽。');
+    }
     if (metricId === gain.id || metricId === rfPower.id) {
       if (target.endpoint && !same(target.endpoint, link.to)) return unsupported('链路输出指标的端口须对应链路终点。');
       if (point.kind === 'conversion' && point.diagnostics.some(d => d.code === 'incomplete_conversion')) return unsupported('所选链路没有完整的射频转换段。');
@@ -102,7 +119,7 @@ export const analysisModels: readonly AnalysisModel[] = [{
   id: 'link-budget', name: '链路预算', version: '1', capabilities: ['rf-link', 'eo-oe-link'],
   ports: [{ role: 'input', type: 'RF', description: '链路单音激励' }, { role: 'output', type: 'RF', description: '加载输出' },
     { role: 'input', type: 'OPTICAL', description: '可观测的光输入和探测器' }],
-  parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth], prepare: prepareLink,
+  parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth, ...noiseMetrics], prepare: prepareLink,
 }, {
   id: 'optical-port', name: '局部光功率', version: '1', capabilities: ['optical-path'],
   ports: [{ role: 'input', type: 'OPTICAL', description: '指定光源' }, { role: 'output', type: 'OPTICAL', description: '观测光端口' }],

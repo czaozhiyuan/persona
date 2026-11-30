@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { budgetValue } from '../../src/engine/v1/budget-metric';
+import { budgetValue, type BudgetMetric } from '../../src/engine/v1/budget-metric';
+import { cascadeNoise, photodetectorNoise, thermalPsd, sourceThermalPsd } from '../../src/engine/v1/link-noise';
 import { dsbResponse } from '../../src/engine/v1/dsb-dispersion';
 import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
 import { parseProjectJson } from '../../src/storage/v1/project-json';
@@ -83,6 +84,19 @@ function value(result: SimulationResult, unit: string) {
 function physicalPoint(v: Vector): Record<string, number> {
   const get = (key: string) => scalar(v, key);
   switch (v.id) {
+    case 'physical-noise-parallel': {
+      assert.equal(get('load'), 50);
+      const numeric = (m: BudgetMetric) => { assert.equal(m.availability, 'available'); return m.value; };
+      const { shot, rin } = photodetectorNoise(budgetValue('A',get('photo')), budgetValue('A',get('dark')),
+        budgetValue('ratio',10 ** (get('rin') / 10)), budgetValue('ohm',get('z')));
+      const endpoint = { instancePath:['pd'], portId:'RF_OUT' };
+      const noise = cascadeNoise([{ gainDb: budgetValue('dB',get('gain')), terms: [
+        {name:'Shot',endpoint,...shot}, {name:'RIN',endpoint,...rin},
+        {name:'Termination',endpoint,psd:thermalPsd(budgetValue('K',get('temperature')))},
+      ] }], {instancePath:['tx'],portId:'RF_IN'},endpoint);
+      return { shot:numeric(shot.currentPsd), rin:numeric(rin.currentPsd), shotOut:numeric(shot.psd), rinOut:numeric(rin.psd),
+        kT:sourceThermalPsd, added:numeric(noise.addedPsd), total:numeric(noise.totalPsd), nf:numeric(noise.nfDb) };
+    }
     case 'physical-dsb-dispersion': {
       const point = dsbResponse(get('dispersion') * get('length'), get('wavelength'), 0);
       assert.equal(point.firstNull.availability, 'available');
