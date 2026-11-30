@@ -1,3 +1,4 @@
+import { freezeData } from '../../model/v1/freeze-data';
 import { resolveHierarchy } from '../../engine/v1/hierarchy';
 import type { InstancePath, Project } from '../../model/v1/types';
 import { projectErrorMessage, validateProjectSnapshot } from '../../storage/v1/project-json';
@@ -25,14 +26,6 @@ export type ProjectStoreSnapshot = Readonly<{
 
 type EditResult = { ok: true } | { ok: false; message: string };
 type Listener = () => void;
-
-function freezeData<T>(data: T): T {
-  if (data !== null && typeof data === 'object' && !Object.isFrozen(data)) {
-    Object.values(data).forEach(freezeData);
-    Object.freeze(data);
-  }
-  return data;
-}
 
 function prepareProject(project: Project): Project {
   validateProjectSnapshot(project);

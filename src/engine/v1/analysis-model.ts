@@ -119,6 +119,11 @@ function excitationProblem(hierarchy: ReturnType<typeof resolveHierarchy>, excit
   }
 }
 
+export function observationMetadata(model: AnalysisModel, metadata: ResultMetadata, target: ObservationTarget) {
+  return { unit: metadata.unit, reference: { ...metadata.reference, plane: metadata.reference.plane + ' ' + JSON.stringify(target) },
+    method: model.id + '/' + model.version + '/' + metadata.id };
+}
+
 type PointDiagnostic = { status: SimulationFailureStatus; reason: string; location: string;
   binding?: ParameterBinding; origin?: ParameterBinding; observation?: AnalysisObservation };
 export function solveAnalysisPoint(project: Project, config: AnalysisConfiguration, overrides: readonly PointOverride[] = []) {
@@ -150,8 +155,7 @@ export function solveAnalysisPoint(project: Project, config: AnalysisConfigurati
       diagnostics.push({ status: 'unsupported', location, observation, reason: '未知指标：' + metricId });
       continue;
     }
-    const meta = { unit: metadata.unit, reference: { ...metadata.reference, plane: metadata.reference.plane + ' ' + location },
-      method: model.id + '/' + model.version + '/' + metricId };
+    const meta = observationMetadata(model, metadata, target);
     const endpoint = target.endpoint;
     const port = endpoint && hierarchy.resolveInstance(endpoint.instancePath)?.definition.ports.find(p => p.id === endpoint.portId);
     const reading = invalid ?? (endpoint && !port ? absent('观测端口已不存在。')
