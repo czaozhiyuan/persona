@@ -4,8 +4,8 @@ import { channelLookup } from './coherent-devices';
 import { finite, mergeLines, multiply, SpectrumError, spectrumResult, squaredMagnitude, type SpectrumLine, type SpectrumResult } from './discrete-fourier';
 import { resolveEmpiricalValue } from './empirical-value';
 import type { ResolvedInstance } from './hierarchy';
-import { hasReceiverValue, loadedResponse, receiverMode, type Detector } from './receiver-response';
-import { combineOpticalFields, opticalBeatSpectrum, opticalMeanPower, rfStatistics, type OpticalSignal } from './signal-spectrum';
+import { activeLoadedResponse, hasReceiverValue, passiveTransimpedance, receiverMode, type Detector } from './receiver-response';
+import { combineOpticalFields, opticalBeatSpectrum, opticalMeanPower, rfStatistics, sumModeBeats, type OpticalField, type OpticalSignal } from './signal-spectrum';
 import type { DeviceEvaluation, DeviceSignal, SpectrumDeviceModel } from './spectrum-device';
 
 export type DetectorReading = {
@@ -33,7 +33,8 @@ function inputRating(instance: ResolvedInstance, id: string, powerW: number) {
     throw new SpectrumError('outside-domain', '平均输入功率 ' + rating.value + ' dBm 超出端口额定范围。',id);
 }
 
-function currentResponse(pd: Detector, instance: ResolvedInstance, signal: OpticalSignal, meanW: number) {
+function currentResponse(pd: Detector, instance: ResolvedInstance, signal: OpticalSignal, meanW: number,
+  intensity: SpectrumResult<readonly SpectrumLine[]>): Pick<DetectorReading,'meanCurrentA' | 'intrinsicAcCurrentA'> {
   const ref = pd.responsivity;
   const empirical = ref?.kind === 'parameter' ? instance.parameters.get(ref.parameterId)?.value : ref;
   const table = empirical && typeof empirical !== 'string' && empirical.kind === 'channelTable' ? empirical : undefined;
@@ -41,36 +42,44 @@ function currentResponse(pd: Detector, instance: ResolvedInstance, signal: Optic
   const inputChannels = instance.definition.ports.find(p => p.id === pd.fromPortId)?.channelIds;
   const routeAllows = pd.channelIds && channelLookup(pd.channelIds);
   const portAllows = inputChannels && channelLookup(inputChannels);
-  let rho = resolveEmpiricalValue('A/W',ref,{},instance);
-  let dc = rho.availability === 'available' ? budgetValue('A',rho.value * meanW) : unavailable('A',rho.reason,rho.failure);
   if (match || routeAllows || portAllows) {
     const carrier = signal.fields?.[0]?.carrierHz;
-    if (carrier === undefined) return {rho,dc:budgetValue('A',0)};
+    if (carrier === undefined) return {meanCurrentA:budgetValue('A',0),intrinsicAcCurrentA:{status:'ok',value:[]}};
     const modes = combineOpticalFields(signal,carrier);
     if (modes.status !== 'ok') throw new SpectrumError(modes.status,modes.reason);
-    const values = new Set<number>();
-    let current = 0, missingHz: number | undefined;
-    for (const mode of modes.value.fields) for (const line of mode.lines) {
-      const hz = carrier + line.frequencyHz;
-      if ((routeAllows && !routeAllows(hz)) || (portAllows && !portAllows(hz)))
-        throw new SpectrumError('outside-domain', '探测器端口或传输未声明光频率 ' + hz + ' Hz。',pd.fromPortId);
-      if (!match) continue;
-      const id = match(hz), coefficient = id && table!.values[id];
-      if (coefficient === undefined) { missingHz = hz; continue; }
-      values.add(coefficient);
-      current += squaredMagnitude(line.amplitude) * coefficient;
+    const weighted: (OpticalField & {responsivity:number})[] = [];
+    let current = 0, missingHz: number | undefined, mixed = false;
+    for (const mode of modes.value.fields) {
+      let rho: number | undefined;
+      for (const line of mode.lines) {
+        const hz = carrier + line.frequencyHz;
+        if ((routeAllows && !routeAllows(hz)) || (portAllows && !portAllows(hz)))
+          throw new SpectrumError('outside-domain', '探测器端口或传输未声明光频率 ' + hz + ' Hz。',pd.fromPortId);
+        if (!match) continue;
+        const id = match(hz), coefficient = id && table!.values[id];
+        if (coefficient === undefined) { missingHz = hz; continue; }
+        mixed ||= rho !== undefined && coefficient !== rho;
+        rho = coefficient;
+        current += squaredMagnitude(line.amplitude) * coefficient;
+      }
+      if (rho !== undefined) weighted.push({...mode,responsivity:rho});
     }
     if (match) {
       if (missingHz !== undefined) {
         const reason = '响应度表未覆盖光频率 ' + missingHz + ' Hz。';
-        return {rho:unavailable('A/W',reason),dc:unavailable('A',reason)};
+        return {meanCurrentA:unavailable('A',reason),intrinsicAcCurrentA:{status:'missing',reason}};
       }
-      dc = budgetValue('A',current);
-      rho = values.size > 1 ? unavailable('A/W','不同响应度的多波长拍频缺少共同平方律系数。','unsupported')
-        : budgetValue('A/W',values.values().next().value ?? 0);
+      return {meanCurrentA:budgetValue('A',current),intrinsicAcCurrentA: mixed
+        ? {status:'unsupported',reason:'同一相干模式内不同响应度的光线缺少共同平方律系数。'}
+        : spectrumResult(() => sumModeBeats(weighted).filter(l => l.frequencyHz !== 0))};
     }
   }
-  return {rho,dc};
+  const rho = resolveEmpiricalValue('A/W',ref,{},instance);
+  if (rho.availability === 'unavailable') return {meanCurrentA:unavailable('A',rho.reason,rho.failure),
+    intrinsicAcCurrentA:{status:rho.failure ?? 'missing',reason:rho.reason}};
+  if (rho.value < 0) throw new SpectrumError('outside-domain','响应度须非负。');
+  return {meanCurrentA:budgetValue('A',rho.value * meanW),intrinsicAcCurrentA:intensity.status !== 'ok' ? intensity :
+    spectrumResult(() => mergeLines(intensity.value.map(l => ({...l,amplitude:multiply(l.amplitude,{re:rho.value,im:0})}))))};
 }
 
 /** Interpolate unwrapped positive-frequency phase, then use H(-f) = H(f)*. */
@@ -96,23 +105,17 @@ function detect(ctx: DeviceEvaluation, pd: Detector) {
   const mean = opticalMeanPower(signal);
   if (mean.status !== 'ok') throw new SpectrumError('reason' in mean ? mean.status : 'numerical-failure','reason' in mean ? mean.reason : '无法计算平均光功率。');
   inputRating(ctx.instance,pd.fromPortId,mean.value);
-  const {rho,dc} = currentResponse(pd,ctx.instance,signal,mean.value);
-  if (rho.availability === 'available' && rho.value < 0) throw new SpectrumError('outside-domain','响应度须非负。');
   const beats = opticalBeatSpectrum(signal);
-  const ac = beats.status === 'ok' ? beats.value.lines.filter(l => l.frequencyHz !== 0) : [];
-  const current = spectrumResult(() => {
-    const r = value(rho);
-    if (beats.status !== 'ok') throw new SpectrumError(beats.status,beats.reason);
-    return mergeLines(ac.map(l => ({...l,amplitude:multiply(l.amplitude,{re:r,im:0})})));
-  });
+  const ac = beats.status === 'ok' ? {status:'ok' as const,value:beats.value.lines.filter(l => l.frequencyHz !== 0)} : beats;
+  const reading = currentResponse(pd,ctx.instance,signal,mean.value,ac);
   ctx.recordDetection?.(pd.toPortId,{method:'unsaturated-square-law',domain:'未饱和平方律；饱和响应、随机噪声 PSD、NF 和 SFDR 未建模',
-    meanCurrentA:dc,
-    intrinsicAcCurrentA:current});
-  if (beats.status !== 'ok') throw new SpectrumError(beats.status,beats.reason,pd.fromPortId);
+    ...reading});
   const mode = receiverMode(pd.receiver,ctx.instance);
   if (!mode) throw new SpectrumError('missing','缺少接收结构。',pd.toPortId);
-  if (mode !== 'active50') value(rho);
-  return transferVoltage(ctx,pd,ac,50,f => value(loadedResponse(pd,ctx.instance,rho,f)));
+  const drive = mode === 'active50' ? ac : reading.intrinsicAcCurrentA;
+  if (drive.status !== 'ok') throw new SpectrumError(drive.status,drive.reason,pd.fromPortId);
+  return transferVoltage(ctx,pd,drive.value,50,f => mode === 'active50'
+    ? value(activeLoadedResponse(pd,ctx.instance,f)) : value(passiveTransimpedance(pd,ctx.instance,f)));
 }
 
 function filter(ctx: DeviceEvaluation, rf: RfTransfer) {

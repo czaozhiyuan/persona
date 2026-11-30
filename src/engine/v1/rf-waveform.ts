@@ -1,4 +1,4 @@
-import { mergeLines, sampleFourier, SpectrumError, spectrumResult } from './discrete-fourier';
+import { frequencyStepHz, mergeLines, sampleFourier, SpectrumError, spectrumResult } from './discrete-fourier';
 import { rfStatistics, type RfSignal } from './signal-spectrum';
 
 export type WaveformBand = { minHz?: number; maxHz?: number; sampleCount?: number };
@@ -22,7 +22,19 @@ export function reconstructRfWaveform(signal: RfSignal, band: WaveformBand = {})
     const stats = rfStatistics({ ...signal, lines });
     if (stats.status !== 'ok') throw new SpectrumError(stats.status,stats.reason);
     const tones = stats.value.tones;
-    const dtS = tones.length ? Math.min(4 / tones[0].frequencyHz / count, 1 / (8 * tones[tones.length-1].frequencyHz)) : 0;
+    let dtS = 0;
+    if (tones.length) {
+      const maxSpan = Math.min(4 / tones[0].frequencyHz, count / (8 * tones[tones.length-1].frequencyHz));
+      // A common period is useful only if it fits both the observation and sampling limits.
+      let ticks = 0;
+      for (const tone of tones) {
+        let b = Math.round(tone.frequencyHz / frequencyStepHz);
+        while (b) [ticks,b] = [b,ticks%b];
+      }
+      const fundamental = ticks * frequencyStepHz;
+      const periods = Math.floor(maxSpan * fundamental + 8 * Number.EPSILON);
+      dtS = (periods ? periods / fundamental : maxSpan) / count;
+    }
     const n = dtS ? count : 1;
     if (lines.length * n > 1_000_000) throw new SpectrumError('numerical-failure', '稳态波形超出采样预算，请缩小观察带宽或减少采样点。');
     return { method: 'finite-spectrum-steady-state', dtS, voltageV: Array.from({length:n}, (_,i) => sampleFourier(lines,i * dtS).re),

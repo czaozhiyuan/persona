@@ -154,3 +154,26 @@ test('a quasi-periodic display reports analytic long-time power independently of
   near(w.meanLoadedPowerW,3*(.08**2)/(2*50));
   assert.ok(Math.abs(w.voltageV.reduce((s,v)=>s+v*v/50,0)/64-w.meanLoadedPowerW)>1e-8);
 });
+
+test('orthogonal polarizations form photocurrent beats using their own coherent-mode responsivities', () => {
+  const p=project({responsivity:{kind:'channelTable',values:{DWDM_CH31:.4,DWDM_CH32:.4,DWDM_CH33:.8,DWDM_CH34:.8}}});
+  const modes=[field([line(0,a)],'X'),field([line(200*g,a)],'Y')];
+  const cw=run(p,modes);assert.deepEqual(cw.diagnostics,[]);near(dc(cw),.0012);assert.deepEqual(rf(cw).lines,[]);
+  for (const sign of [1,-1]) {
+    const r=run(p,[field([line(0,a),line(100*g,a)],'X'),field([line(200*g,a),line(300*g,sign*a)],'Y')]);
+    assert.deepEqual(r.diagnostics,[]);near(dc(r),.0024);
+    const ac=r.detections![0].reading.intrinsicAcCurrentA;assert.equal(ac.status,'ok');
+    const peak=.0008+sign*.0016;
+    near(2*ac.value[1].amplitude.re,peak);near(2*rf(r).lines![1].amplitude.re,50*peak);
+    near(power(r).totalPowerW,peak**2*25);
+  }
+});
+
+test('integer-period sample windows give exact mean power for odd counts and arbitrary single-tone phase', () => {
+  for (const count of [8,9,15,17,31,37,129]) for (const deg of [0,49,90]) {
+    const r=run(project({rfPhase:f(deg)}),two,{sampleCount:count});
+    const w=r.observations[0].waveform!;const cycles=count*w.dtS*10*g;
+    near(cycles,Math.round(cycles));assert.ok(cycles>=1 && cycles<=4);
+    near(w.voltageV.reduce((sum,v)=>sum+v*v/50,0)/count,64e-6);
+  }
+});
