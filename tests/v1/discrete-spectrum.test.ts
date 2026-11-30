@@ -111,6 +111,29 @@ test('unknown relative phase yields mean power but no deterministic interference
   assert.deepEqual(JSON.parse(JSON.stringify(failed)),failed);
 });
 
+test('the intensity of a realized optical field agrees with its waveform and mean at every reference', () => {
+  for (const [secondHz, expectedBeatHz] of [[1001000.009, 1000.015625], [1000000.009, 0.015625]]) {
+    const source = field([line(1000000.007,1), line(secondHz,1)], 'laser');
+    for (const [from, targetHz] of [[carrierHz, carrierHz], [carrierHz, carrierHz + 1e9],
+      [carrierHz, carrierHz - 1e12], [20e12, 20e12 + 1/256]]) {
+      const input = { reference, fields: [{ ...source, carrierHz: from }] };
+      const combined = ok(combineOpticalFields(input, targetHz));
+      const coefficients = combined.fields[0].lines;
+      const intensity = ok(opticalBeatSpectrum(combined)).lines;
+      assert.deepEqual(intensity.map(l => l.frequencyHz), [-expectedBeatHz, 0, expectedBeatHz]);
+      assert.equal(ok(opticalMeanPower(combined)), 2);
+      assert.equal(intensity[1].amplitude.re, 2);
+      for (const timeS of [0, 1/16, .113, 16, 32]) {
+        const e = sampleFourier(coefficients, timeS), i = sampleFourier(intensity, timeS);
+        const conjugated = sampleFourier(conjugateLines(coefficients), timeS);
+        close(conjugated.re, e.re); close(conjugated.im, -e.im);
+        close(i.re, e.re**2 + e.im**2); close(i.im, 0);
+        close(i.re, 2 + 2*Math.cos(2*Math.PI*((expectedBeatHz*timeS) % 1)));
+      }
+    }
+  }
+});
+
 test('cos⁴ modulated optical field converges with order and solve bandwidth; null uses absolute error', () => {
   // cos⁴(π f t) = 3/8 + (1/2)cos(2π f t) + (1/8)cos(4π f t).
   const f = 1e6;

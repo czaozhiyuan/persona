@@ -1,10 +1,11 @@
-import { autocorrelateLines, finite, mergeLines, SpectrumError, spectrumResult, squaredMagnitude } from './discrete-fourier';
+import { autocorrelateLines, canonicalHz, finite, mergeLines, SpectrumError, spectrumResult, squaredMagnitude } from './discrete-fourier';
 import type { SpectrumLine } from './discrete-fourier';
 import { simulationFailure, simulationValue } from './simulation-physics';
 import type { SimulationReference, SimulationResult } from './simulation-physics';
 
 export type OpticalField = {
   carrierHz: number; polarization: string; coherenceId?: string; lines: readonly SpectrumLine[];
+  frequencyBasis?: 'optical-grid';
 };
 export type OpticalSignal = { reference: SimulationReference; fields?: readonly OpticalField[] };
 export type RfSignal = { reference: { plane: string; impedanceOhm: number }; lines?: readonly SpectrumLine[] };
@@ -30,15 +31,18 @@ function groupedFields(fields: OpticalSignal['fields'], carrierHz = fields?.[0]?
       group = { polarization: field.polarization, ...(field.coherenceId && { coherenceId: field.coherenceId }), lines: [] };
       groups.set(key, group);
     }
+    const sourceOrigin = Math.trunc(from);
     for (const line of field.lines) {
-      const offset = (line.rawHz ?? line.frequencyHz) + (from - originHz);
-      group.lines.push({ frequencyHz: offset, amplitude: line.amplitude });
+      const raw = line.rawHz ?? line.frequencyHz;
+      // Resolve input bins near the source before translating them across a potentially large carrier difference.
+      const local = canonicalHz((field.frequencyBasis ? line.frequencyHz : raw) + (from - sourceOrigin), 'optical');
+      group.lines.push({ frequencyHz: local + (sourceOrigin - originHz), rawHz: raw + (from - originHz), amplitude: line.amplitude });
     }
   }
   // Merge on a carrier-independent lattice, then express both offsets at the exact requested reference.
   const residual = carrierHz - originHz;
-  return [...groups.values()].map(group => ({ ...group, carrierHz,
-    lines: mergeLines(group.lines, 'optical').map(l => ({ ...l, frequencyHz: l.frequencyHz - residual, rawHz: l.rawHz - residual })) }))
+  return [...groups.values()].map(group => ({ ...group, carrierHz, frequencyBasis: 'optical-grid' as const,
+    lines: mergeLines(group.lines, 'realized').map(l => ({ ...l, frequencyHz: l.frequencyHz - residual, rawHz: l.rawHz - residual })) }))
     .filter(group => group.lines.length);
 }
 
