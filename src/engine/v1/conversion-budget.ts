@@ -94,7 +94,7 @@ export function createConversionPathBudget(graph: SignalGraph) {
     const eo = trace.edges[eoIndex];
     if (eo.source.kind === 'transfer' && eo.source.transfer.kind === 'dml') {
       const path = { steps: trace.steps.slice(eoIndex + 1, oeIndex + 1), edges: trace.edges.slice(eoIndex + 1, oeIndex) };
-      const optical = opticalBudget.calculateSourcePath(path, sources);
+      const optical = opticalBudget.calculateSourcePath(path, sources, undefined, eo.source.transfer);
       return { optical, channelId: optical.stages.at(-1)?.channelId };
     }
     const terminal = eo.supply?.ref ?? eo.to.ref;

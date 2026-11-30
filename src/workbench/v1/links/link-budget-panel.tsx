@@ -71,7 +71,7 @@ function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
               <div><dt>偏置相位 φ</dt><dd><Metric metric={segment.transmitter.bias} /></dd></div>
               <div><dt>光输出斜率 dP/dV</dt><dd><Metric metric={segment.transmitter.slope} /></dd></div></>
             : <>
-              <div><dt>DML 平均输出光功率 P0</dt><dd><Metric metric={segment.transmitter.mean} />{segment.transmitter.mode !== 'measured' && ' · (Ibias − Ith) × S'}</dd></div>
+              <div><dt>DML 平均输出光功率 P0</dt><dd><Metric metric={segment.transmitter.mean} />{(segment.transmitter.mode === 'current' || segment.transmitter.mode === 'direct50') && ' · (Ibias − Ith) × S'}</dd></div>
               <div><dt>直调系数 K(f)</dt><dd><Metric metric={segment.transmitter.slope} />{segment.transmitter.mode === 'current' && ' · S × gIV'}{segment.transmitter.mode === 'direct50' && ' · S / 50 Ω'}</dd></div>
               <div><dt>DML 射频输入峰值电压</dt><dd><Metric metric={segment.transmitter.inputPeak} /></dd></div>
               <div><dt>DML 交流光功率峰值</dt><dd><Metric metric={segment.transmitter.opticalPeak} /></dd></div>

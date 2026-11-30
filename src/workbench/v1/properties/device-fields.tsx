@@ -107,14 +107,17 @@ export function PortParameterFields({ port, occurrence, draft = false }: {
 function EmitterFields({ port, occurrence, draft }: { port: PortDefinition; occurrence: ResolvedInstance; draft: boolean }) {
   const [enabled, setEnabled] = useState(!!port.opticalEmitter);
   const active = draft ? enabled : !!port.opticalEmitter;
-  const route = occurrence.definition.kind === 'component' && occurrence.definition.transfers?.find(t => t.kind === 'dml' && t.toPortId === port.id);
-  const derived = route && route.kind === 'dml' && dmlMode(route.mode, occurrence) !== 'measured';
+  const modes = occurrence.definition.kind === 'component' ? occurrence.definition.transfers?.flatMap(t =>
+    t.kind === 'dml' && t.toPortId === port.id ? [dmlMode(t.mode, occurrence)] : []) ?? [] : [];
+  const measured = !modes.length || modes.includes('measured');
   return <>
     <label>光源端口<select name="emitter" value={active ? 'yes' : ''} onChange={event => setEnabled(event.target.value === 'yes')}>
       <option value="">普通光输出</option><option value="yes">连续光源输出</option>
     </select></label>
-    {active && derived && <p>平均信号光功率由 DML 电流工作点计算。</p>}
-    {active && !derived && <QuantityField name="sourcePower" label="平均信号光功率" unit="dBm" kinds={opticalKinds}
+    {active && modes.includes(undefined) && <p>DML 工作点模式未设置。</p>}
+    {active && modes.length > 1 && <p>多条 DML 转换共用此输出，可从对应 RF 输入的命名链路查看工作点。</p>}
+    {active && !measured && modes.some(m => m === 'current' || m === 'direct50') && <p>平均信号光功率由 DML 电流工作点计算。</p>}
+    {active && measured && <QuantityField name="sourcePower" label="平均信号光功率" unit="dBm" kinds={opticalKinds}
       value={port.opticalEmitter?.powerDbm} parameters={occurrence.definition.parameters ?? []} />}
   </>;
 }
@@ -268,6 +271,7 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
         {parameters.filter(p => p.kind === 'enum' && p.options.every(o => dmlModes.some(m => m === o))).map(p =>
           <option key={p.id} value={'param:' + p.id}>引用参数 · {p.name}</option>)}
       </select></label>
+      {drives.has(undefined) && <p>DML 工作点模式未设置，请设置所引用的模式参数。</p>}
       <QuantityField hidden={!allDrives && !drives.has('measured')} name="slope" label="加载 50 Ω 的直调系数 K(f)" unit="W/V" kinds={rfKinds}
         value={transfer.modulationSlope} parameters={parameters} minimum={0}
         onCurveApply={draft ? undefined : modulationSlope => saveCurve({ ...transfer, modulationSlope })} />

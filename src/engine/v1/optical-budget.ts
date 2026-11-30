@@ -10,7 +10,7 @@ import { supportsDirection } from '../../model/v1/types';
 import { addGain, budgetValue, checkInputRating, logZero, unavailable } from './budget-metric';
 import type { BudgetMetric, InputRatingCheck } from './budget-metric';
 import { resolveEmpiricalValue } from './empirical-value';
-import { mzmBias, dmlWorkingPoint } from './modulator-working-point';
+import { mzmBias, dmlWorkingPoint, type Dml } from './modulator-working-point';
 import { cochannelConflict, createOpticalOrigins } from './optical-origins';
 import { chooseRouteChannel, intersectCarrier, searchSignalPath } from './path-search';
 import type { SearchResult, SignalPath } from './path-search';
@@ -256,36 +256,47 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
     }
   }
 
-  function start(port: SignalPort, source: OpticalSource, flow?: PortFlow) {
+  function sourcePower(port: SignalPort, source: OpticalSource, selected?: Dml) {
     const instance = instanceAt(port.ref);
     const query = { channelId: source.channelId };
-    const dml = instance?.definition.kind === 'component' && instance.definition.transfers?.find(route => route.kind === 'dml' && route.toPortId === port.ref.portId);
-    const derived = dml && dml.kind === 'dml' ? dmlWorkingPoint(dml, instance, query).mean : undefined;
-    const power = derived && source.powerDbm !== undefined ? unavailable('dBm', '电流工作点已确定 P0，请移除光源功率覆盖。', 'outside-domain')
-      : derived ?? (source.powerDbm === undefined ? resolveEmpiricalValue('dBm', port.definition.opticalEmitter?.powerDbm, query, instance)
-        : budgetValue('dBm', source.powerDbm));
+    let route = selected;
+    if (!route && instance?.definition.kind === 'component') {
+      const candidates = instance.definition.transfers?.filter((t): t is Dml => t.kind === 'dml' && t.toPortId === port.ref.portId
+        && (!source.channelId || !t.channelIds || t.channelIds.includes(source.channelId))) ?? [];
+      if (candidates.length > 1) return unavailable('dBm', '多个 DML 转换共用此光输出，请从所需 RF 输入建立命名链路。', 'missing');
+      [route] = candidates;
+    }
+    const derived = route && dmlWorkingPoint(route, instance, query).mean;
+    if (derived) return derived.availability === 'available' && source.powerDbm !== undefined
+      ? unavailable('dBm', '电流工作点已确定 P0，请移除光源功率覆盖。', 'outside-domain') : derived;
+    return source.powerDbm === undefined ? resolveEmpiricalValue('dBm', port.definition.opticalEmitter?.powerDbm, query, instance)
+      : budgetValue('dBm', source.powerDbm);
+  }
+
+  function start(port: SignalPort, source: OpticalSource, flow?: PortFlow, dml?: Dml) {
+    const power = sourcePower(port, source, dml);
     return [stage(port, source.channelId, power.availability === 'available' ? power
       : unavailable('dBm', `${showPath(port.ref.instancePath)} · ${portDisplayName(port.definition)} 光源功率：${power.reason}`, power.failure), undefined, flow)];
   }
 
-  function calculateOpticalPath(path: SignalPath, source: OpticalSource, receiverEdge?: SignalEdge, trials: readonly OpticalSource[] = []) {
+  function calculateOpticalPath(path: SignalPath, source: OpticalSource, receiverEdge?: SignalEdge, trials: readonly OpticalSource[] = [], dml?: Dml) {
     const first = path.steps[0].port;
     const departure = path.edges.length ? portFlowAt(path.edges[0], first) : opticalSourceFlow(first);
     const hasSource = first.definition.opticalEmitter !== undefined || source.powerDbm !== undefined;
     if (hasSource && first.definition.direction === 'bidirectional' && departure !== opticalSourceFlow(first)) {
       return fail('unreachable', first.ref, '该路径不经过此双向光口的供光方向。');
     }
-    const stages = start(first, source, departure);
+    const stages = start(first, source, departure, dml);
     return finish(stages, propagate(stages, path.edges, budgetValue('dB', 0), originsFor(trials)), undefined, receiverEdge);
   }
 
-  function calculateSourcePath(path: SignalPath, selection: OpticalSource | readonly OpticalSource[] = [], receiverEdge?: SignalEdge) {
+  function calculateSourcePath(path: SignalPath, selection: OpticalSource | readonly OpticalSource[] = [], receiverEdge?: SignalEdge, dml?: Dml) {
     const first = path.steps[0];
     const source = 'endpoint' in selection ? selection : selectOpticalSource(first, selection);
     if (!source) return fail('ambiguous', first.port.ref, '该光源有多项供光设置，请选择唯一的光通道。');
     const problem = sourceIssue(source, path.steps[0].port);
     return problem ? fail('invalid_reference', source.endpoint, problem)
-      : calculateOpticalPath(path, source, receiverEdge, 'endpoint' in selection ? [selection] : selection);
+      : calculateOpticalPath(path, source, receiverEdge, 'endpoint' in selection ? [selection] : selection, dml);
   }
 
   function calculateEoSupply(supply: SignalPath, source: OpticalSource, eo: SignalEdge, origins?: OriginLookup) {

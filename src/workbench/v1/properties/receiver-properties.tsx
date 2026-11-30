@@ -28,7 +28,7 @@ export function receiverParameterVisible(instance: ResolvedInstance, parameterId
       if (references(transfer.mode)) return true;
       const measured = [transfer.modulationSlope, definition.ports.find(p => p.id === transfer.toPortId)?.opticalEmitter?.powerDbm];
       const current = [transfer.biasCurrent, transfer.thresholdCurrent, transfer.slopeEfficiency];
-      if ((mode === 'measured' ? measured : current).some(references) || (mode === 'current' && references(transfer.currentDrive))) return true;
+      if (mode && (mode === 'measured' ? measured : current).some(references) || (mode === 'current' && references(transfer.currentDrive))) return true;
       if ([...measured, ...current, transfer.currentDrive].some(references)) inactive = true;
       continue;
     }

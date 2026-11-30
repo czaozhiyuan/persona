@@ -37,8 +37,8 @@ export function mzmResponse(phase: ReturnType<typeof mzmBias>, vPi: BudgetMetric
 }
 
 export function dmlMode(mode: Dml['mode'], instance?: ResolvedInstance): DmlMode | undefined {
+  if (mode === undefined) return 'measured';
   const value = typeof mode === 'object' ? instance?.parameters.get(mode.parameterId)?.value : mode;
-  if (value === undefined) return 'measured';
   if (value === 'measured' || value === 'current' || value === 'direct50') return value;
 }
 
@@ -50,7 +50,7 @@ export function dmlWorkingPoint(route: Dml, instance: ResolvedInstance | undefin
   const efficiency = resolveEmpiricalValue('W/A', route.slopeEfficiency, {}, instance);
   const failed = (reason: string, failure?: SimulationFailureStatus) =>
     ({ mode, mean: unavailable('dBm', reason, failure), slope: unavailable('W/V', reason, failure) });
-  if (!mode) return failed('DML 工作点模式无效。', 'unsupported');
+  if (!mode) return failed(`DML 工作点模式未设置，请检查实例 ${JSON.stringify(instance?.instancePath)} 的模式参数。`, 'missing');
   if (bias.availability === 'unavailable') return failed('偏置电流 Ibias：' + bias.reason, bias.failure);
   if (threshold.availability === 'unavailable') return failed('阈值电流 Ith：' + threshold.reason, threshold.failure);
   if (bias.value <= threshold.value) return failed('Ibias ≤ Ith，工作点超出阈值以上的线性发光区。', 'outside-domain');

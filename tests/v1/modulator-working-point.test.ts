@@ -84,6 +84,59 @@ test('DML current-mode threshold and drive stay distinct from measured settings 
   near(number(seg.gainDb), 20 * Math.log10(0.01 * 25 * 0.8));
 });
 
+function observeDml(project: Project, linkId = 'dml-link') {
+  const endpoint = (instance: string, portId: string) => ({ instancePath: [instance], portId });
+  const obs = (metricId: string, port?: ReturnType<typeof endpoint>) => ({ metricId,
+    target: { kind: 'link' as const, linkId, endpoint: port } });
+  return solveAnalysisPoint(parseProjectJson(serializeProjectJson(project)), { id: 'test', name: 'DML',
+    modelId: 'link-budget', modelVersion: '1', frequencyGHz: 1, excitation: { inputPowerDbm: -10 }, observations: [
+      obs('gain'), obs('modulation-slope', endpoint('dml','OPT_OUT')), obs('optical-power', endpoint('pd2','OPT_IN')),
+      obs('pd-current', endpoint('pd2','OPT_IN')),
+    ] });
+}
+
+test('an explicit mode binding without a value reports a missing working point on every dependent metric', () => {
+  const project = example();
+  const input: Project = { ...project, componentDefinitions: project.componentDefinitions.map(d => d.id !== 'library-dml' ? d : { ...d,
+    parameters: d.parameters!.map(p => p.id === 'mode' && p.kind === 'enum' ? { ...p, options: ['current','direct50'], defaultValue: undefined } : p) }),
+    instanceSettings: project.instanceSettings!.map(s => {
+      if (s.instancePath[0] !== 'dml') return s;
+      const { mode, ...remaining } = s.parameterOverrides!;
+      return { ...s, parameterOverrides: remaining };
+    }) };
+  const point = observeDml(input);
+  assert.deepEqual(point.results.map(r => r.result.status), ['missing','missing','missing','missing']);
+  assert.ok(point.diagnostics.every(d => /DML.*模式/.test(d.reason) && d.location.includes('dml-link')));
+});
+
+test('shared DML output uses the selected RF edge and rejects ambiguous optical-only readings in either order', () => {
+  const project = example();
+  const link = project.namedLinks!.find(l => l.id === 'dml-link')!;
+  for (const secondFirst of [false,true]) {
+    const input: Project = { ...project, namedLinks: [...project.namedLinks!, { ...link, id: 'second', from: { instancePath: ['dml'], portId: 'RF_IN2' } }],
+      componentDefinitions: project.componentDefinitions.map(d => {
+        if (d.id !== 'library-dml') return d;
+        const route = d.transfers![0]; assert.equal(route.kind, 'dml');
+        const second = { ...route, fromPortId: 'RF_IN2', biasCurrent: f(0.069) };
+        return { ...d, ports: [...d.ports, { id:'RF_IN2', type:'RF', direction:'in' }],
+          transfers: secondFirst ? [second,route] : [route,second] };
+      }) };
+    for (const [id, watts] of [['dml-link',0.00345], ['second',0.00885]] as const) {
+      const point = observeDml(input,id);
+      assert.deepEqual(point.diagnostics, []);
+      const [gain,slope,power,dc] = point.results.map(r => r.result);
+      assert.equal(gain.status,'ok'); assert.equal(slope.status,'ok'); assert.equal(power.status,'ok'); assert.equal(dc.status,'ok');
+      near(gain.value, 20 * Math.log10(.003 * .8 * 25)); near(slope.value, .003);
+      near(10 ** ((power.value - 30) / 10), watts); near(dc.value, watts * .8);
+    }
+    const port = solveAnalysisPoint(input, { id:'port', name:'局部', modelId:'optical-port', modelVersion:'1',
+      excitation:{ opticalSources:[{endpoint:{instancePath:['dml'],portId:'OPT_OUT'}}] },
+      observations:[{metricId:'optical-power', target:{kind:'port',endpoint:{instancePath:['pd2'],portId:'OPT_IN'}}}] });
+    assert.equal(port.results[0].result.status, 'missing');
+    assert.match(port.diagnostics[0].reason, /多.*DML.*转换/);
+  }
+});
+
 test('selectors expose units, controllable parameters and independent metrics after JSON reopening', () => {
   const p = example(), model = analysisModels.find(m => m.id === 'link-budget')!;
   const units = model.parameters(p).filter(item => item.binding.instancePath[0] === 'dml' && item.parameter.kind === 'numeric')
