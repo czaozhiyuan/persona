@@ -1,5 +1,7 @@
 import { coherentDevices } from './coherent-devices';
 import { modulatorModels } from './complex-modulator';
+import { receiverDevices, type DetectorReading } from './receiver-spectrum';
+import type { SteadyWaveform, WaveformBand } from './rf-waveform';
 import type { EndpointRef, InstancePath } from '../../model/v1/types';
 import type { describeAnalysisParameter } from './analysis-parameters';
 import type { ResolvedInstance } from './hierarchy';
@@ -21,6 +23,7 @@ export type DeviceEvaluation = {
   reportDrive?: (drive: RfDrivePower) => void;
   sources: ReadonlyMap<string, DeviceSignal>;
   diagnose?: (portId: string, reason: string) => void;
+  recordDetection?: (portId: string, reading: DetectorReading) => void;
 };
 export type SpectrumDeviceModel = {
   id: string; version: string; internalFeedback?: 'analytic';
@@ -29,7 +32,7 @@ export type SpectrumDeviceModel = {
   evaluate(context: DeviceEvaluation): ReadonlyMap<string, DeviceSignal>;
 };
 export type SourceSignal = { endpoint: EndpointRef; signal: DeviceSignal };
-export const spectrumCatalogVersion = 'device-spectrum/4';
+export const spectrumCatalogVersion = 'device-spectrum/5';
 export const explicitSpectrumSource: SpectrumDeviceModel = {
   id:'explicit-output-source', version:'1',
   matches: ({definition}, sources) => sources.size > 0 &&
@@ -39,13 +42,14 @@ export const explicitSpectrumSource: SpectrumDeviceModel = {
   evaluate: ({sources}) => sources,
 };
 /** The worker and in-process engine use the same versioned, statically bundled models. */
-export const spectrumDeviceModels: readonly SpectrumDeviceModel[] = [explicitSpectrumSource, ...coherentDevices, ...modulatorModels];
+export const spectrumDeviceModels: readonly SpectrumDeviceModel[] = [explicitSpectrumSource, ...coherentDevices, ...modulatorModels, ...receiverDevices];
 export type SpectrumLimits = { maxInstances: number; maxPorts: number; maxWires: number; maxLines: number; maxRunMs: number };
 export const defaultSpectrumLimits: SpectrumLimits = {
   maxInstances: 20_000, maxPorts: 100_000, maxWires: 200_000, maxLines: 100_000, maxRunMs: 30_000,
 };
 export type SpectrumRequest = {
   sources: readonly SourceSignal[]; observations: readonly EndpointRef[]; limits?: Partial<SpectrumLimits>;
+  waveform?: WaveformBand;
 };
 export function spectrumLimits(request: SpectrumRequest): SpectrumLimits {
   const limits = { ...defaultSpectrumLimits, ...request.limits };
@@ -67,7 +71,9 @@ export type DeviceLog = { instancePath: InstancePath; modelId?: string; modelVer
 export type SpectrumProgress = { completed: number; total: number; device: DeviceLog };
 export type SpectrumRun = {
   diagnostics: SpectrumDiagnostic[]; devices: DeviceLog[];
-  observations: { endpoint: EndpointRef; signal: DeviceSignal }[];
+  detections?: { endpoint: EndpointRef; reading: DetectorReading }[];
+  observations: { endpoint: EndpointRef; signal: DeviceSignal; waveform?: SteadyWaveform;
+    rfPower?: Extract<ReturnType<typeof rfStatistics>,{status:'ok'}>['value'] }[];
 };
 
 export function signalSize(signal: DeviceSignal): number {

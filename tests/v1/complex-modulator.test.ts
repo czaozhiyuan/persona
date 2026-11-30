@@ -122,6 +122,31 @@ test('square-law detection approaches A3 gain and separates common optical phase
   for (let i = 0; i < 32; i++)close(Math.hypot(...at(one, i / 8)) ** 2, Math.hypot(...at(push, i / 8)) ** 2, 2e-13);
   assert.ok(Math.hypot(line(one, 0).re, line(one, 0).im) > 1e-4);
 });
+test('the registered MZM drives a square-law PD at quadrature and at extinction', () => {
+  for (const [bias, depth] of [[90,.009],[180,.8]]) {
+    const drive = single(depth), base = graph(false,{biasDeg:fixed(bias),intrinsicLoss:fixed(5)},[drive],17);
+    const root = base.moduleDefinitions[0];
+    const pd = builtInDefinitions.find(d => d.id === 'library-pd') as ComponentDefinition;
+    const project = parseProjectJson(serializeProjectJson({...base,componentDefinitions:[...base.componentDefinitions,pd],
+      moduleDefinitions:[{...root,instances:[...root.instances,{id:'pd',name:'PD',definitionId:pd.id,
+        parameterOverrides:{receiver:'parallel50',responsivity:fixed(.7)}}], connections:[...root.connections!,
+        {id:'detect',from:port('mod','OPT_OUT'),to:port('pd','OPT_IN')}]}]}));
+    const run = runSpectrumGraph(project,{sources:[],observations:[ep(['pd'],'RF_OUT')],waveform:{sampleCount:32}});
+    assert.deepEqual(run.diagnostics,[]);
+    const tones = run.observations[0].rfPower!.tones;
+    assert.equal(run.detections!.length,1); assert.ok(run.observations[0].waveform);
+    const toneAt = (hz:number) => tones.find(t=>t.frequencyHz===hz)?.powerW ?? 0;
+    if (bias===90) close(10*Math.log10(toneAt(1e9)/(drive.peak**2/100)),-21.196241572,.01);
+    else {
+      close(toneAt(1e9),0,1e-20);
+      const maximumW = 10**((17-5-30)/10);
+      const second = coeff(t => [.5 * maximumW * (1-Math.cos(depth*Math.cos(t))),0],2);
+      const expected = (2 * second.re * .7 * 25)**2/100;
+      close(toneAt(2e9),expected,expected * 1e-8);
+    }
+  }
+});
+
 test('independent arms retain both loads, complex RF response, beat products and coherent cancellation', () => {
   const curve = (a: number, b: number) => ({ kind: 'rfCurve' as const, points: [[1, a], [2, b]] as const });
   const params = {
