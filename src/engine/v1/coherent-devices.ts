@@ -5,6 +5,7 @@ import { canonicalHz, finite, frequencyStepHz, mergeLines, multiply, SpectrumErr
 import { resolveEmpiricalValue } from './empirical-value';
 import { combineOpticalFields, opticalLineAtReference, type OpticalField } from './signal-spectrum';
 import { simulationConstants } from './simulation-physics';
+import { readRing, ringPortRoles, ringResponse } from './microring';
 import type { DeviceEvaluation, DeviceSignal, SpectrumDeviceModel, SpectrumPort } from './spectrum-device';
 
 type Light = Extract<DeviceSignal, { type: 'OPTICAL' }>;
@@ -117,6 +118,16 @@ function rfSource(ctx: Context): DeviceSignal {
   }
   return { type: 'RF', reference: { plane: [...ctx.instance.instancePath,'RF_OUT'].join('/'), impedanceOhm: resistance }, lines: mergeLines(lines) };
 }
+function combinedOutput(ctx: Context, id: string, fields: readonly OpticalField[]) {
+  const signal = output(ctx,id,fields);
+  if (!fields.length) return signal;
+  const combined = combineOpticalFields(signal, fields[0].carrierHz);
+  if (combined.status !== 'ok') throw new SpectrumError(combined.status, combined.reason);
+  const groups = combined.value.fields;
+  if (new Set(groups.map(f => f.polarization)).size < groups.length)
+    ctx.diagnose?.(id, '独立光源缺少相位关系；仅可确定各相干模式及平均功率，无法确定干涉或拍频。');
+  return output(ctx,id,groups);
+}
 function scatter(ctx: Context, splitter: boolean) {
   const route = routes(ctx).find(t => t.kind === 'splitter');
   if (splitter && !route) throw new SpectrumError('missing', '缺少分路器传输定义。');
@@ -131,15 +142,7 @@ function scatter(ctx: Context, splitter: boolean) {
     [route?.toPortId ?? 'OUT_A', [...scale(a, through), ...scale(b, cross)]],
     [route?.secondPortId ?? 'OUT_B', [...scale(a, cross), ...scale(b, through)]],
   ] as const) {
-    const signal = output(ctx,id,fields);
-    if (fields.length) {
-      const combined = combineOpticalFields(signal, fields[0].carrierHz);
-      if (combined.status !== 'ok') throw new SpectrumError(combined.status, combined.reason);
-      const groups = combined.value.fields;
-      if (new Set(groups.map(f => f.polarization)).size < groups.length)
-        ctx.diagnose?.(id, '独立光源缺少相位关系；仅可确定各相干模式及平均功率，无法确定干涉或拍频。');
-      outputs.set(id, output(ctx,id,groups));
-    } else outputs.set(id,signal);
+    outputs.set(id, combinedOutput(ctx,id,fields));
   }
   return outputs;
 }
@@ -171,6 +174,24 @@ function propagate(ctx: Context, kind: 'phase' | 'delay' | 'attenuator' | 'fiber
   return output(ctx, 'OPT_OUT', fields);
 }
 
+function ringOutputs(ctx: Context) {
+  const ring = readRing(ctx.instance);
+  const outputs = new Map<string, OpticalField[]>([['THROUGH', []], ...(ring.dual ? [['DROP', []] as [string, OpticalField[]]] : [])]);
+  for (const port of ring.dual ? ['IN','ADD'] : ['IN']) {
+    for (const field of input(ctx,port)) {
+      const lines = field.lines.map(opticalLineAtReference(field)).map(line => ({
+        line, response: ringResponse(ring, ((field.carrierHz - ring.referenceHz) + line.frequencyHz) / 1e9),
+      }));
+      for (const [id,fields] of outputs) {
+        const coefficient = id === 'THROUGH' ? (port === 'IN' ? 'through' : 'drop') : (port === 'IN' ? 'drop' : 'addThrough');
+        fields.push({ ...field, frequencyBasis: 'optical-grid', lines: lines.map(({ line, response }) =>
+          ({ ...line, amplitude: multiply(line.amplitude, response[coefficient]) })) });
+      }
+    }
+  }
+  return new Map([...outputs].map(([id,fields]) => [id, combinedOutput(ctx,id,fields)]));
+}
+
 const opticalIn = (id: string, optional = false): SpectrumPort => ({ id, type: 'OPTICAL', role: 'in', ...(optional && { optionalZero: zero }) });
 const opticalOut = (id: string): SpectrumPort => ({ id, type: 'OPTICAL', role: 'out' });
 const oneOutput = (id: string, value: DeviceSignal) => new Map([[id, value]]);
@@ -180,6 +201,10 @@ function model(kind: FieldModelId, ports: SpectrumDeviceModel['ports'], evaluate
 }
 
 export const coherentDevices: SpectrumDeviceModel[] = [
+  ...(['ring-all-pass','ring-add-drop'] as const).map(kind => ({
+    ...model(kind, () => ringPortRoles(kind === 'ring-add-drop').map(p =>
+      p.role === 'in' ? opticalIn(p.id, kind === 'ring-add-drop') : opticalOut(p.id)), ringOutputs), internalFeedback: 'analytic' as const,
+  })),
   model('cw', () => [opticalOut('OPT_OUT')], ctx => oneOutput('OPT_OUT', source(ctx))),
   model('rf-tones', () => [{ id: 'RF_OUT', type: 'RF', role: 'out' }], ctx => oneOutput('RF_OUT', rfSource(ctx))),
   model('rf-divider', () => [{ id: 'RF_IN', type: 'RF', role: 'in' }, { id: 'RF_A', type: 'RF', role: 'out' },
