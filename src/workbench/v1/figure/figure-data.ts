@@ -5,6 +5,7 @@ import type {
   FigureSettings,
   ParameterBinding,
 } from '../../../model/v1/analysis';
+import { observationVisibilityKeys } from '../../../model/v1/analysis';
 import { sweepGrid, type createAnalysisSweepRunner, type SweepAxis, type SweepDefinition } from '../../../engine/v1/analysis-sweep';
 import { sweepValues, type SweepSampling } from '../../../engine/v1/sweep-sampling';
 import { analysisModels, isLocalDistortion, type ResultMetadata } from '../../../engine/v1/analysis-model';
@@ -146,12 +147,14 @@ export function seriesFor(runs: readonly FigureRun[]) {
   return runs.flatMap((run) => {
     const config = run.task.input.definition.analysis;
     const model = analysisModels.find((m) => m.id === config.modelId && m.version === config.modelVersion);
+    const visibilityKeys = observationVisibilityKeys(config.modelId,config.observations);
     return config.observations.map((o, index) => {
       const meta = model!.results.find((m) => m.id === o.metricId)!;
       return {
         run,
         index,
         metric: o.metricId,
+        visibilityKey: visibilityKeys[index],
         label: run.names[index],
         unit: meta.unit,
         id: run.capture.id + '/' + index,

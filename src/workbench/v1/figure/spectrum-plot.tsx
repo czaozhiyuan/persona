@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { exportFigure } from './figure-export';
 import { formatNumber } from './figure-data';
-import type { SpectrumFigure, Trace } from './spectrum-data';
+import { displayTrace, type SpectrumFigure, type Trace } from './spectrum-data';
 
 const colors = ['#2167a3', '#aa4b26', '#247467', '#854990', '#6d6a24'];
 const exportMetadata = (value: unknown) =>
@@ -23,13 +23,23 @@ export function SpectrumPlot({
     [channel, selectChannel] = useState(0),
     [index, setIndex] = useState(0),
     [error, setError] = useState('');
-  const runs = [current, ...comparison.filter((r) => r.time !== current.time)];
-  const all = runs.flatMap((r, i) =>
-    r.traces.map((t) => ({ t, r, label: (i ? '对比' : '当前') + ' #' + r.id + ' · ' + t.label }))
+  const runs = useMemo(() => [current, ...comparison.filter((r) => r.time !== current.time)], [current, comparison]);
+  const coordinate = current.summary.analysis.spectrum?.coordinate ?? 'offset';
+  const all = useMemo(
+    () =>
+      runs.flatMap((r, i) =>
+        r.traces.map((raw) => ({
+          t: displayTrace(raw, coordinate),
+          r,
+          label: (i ? '对比' : '当前') + ' #' + r.id + ' · ' + raw.label,
+        }))
+      ),
+    [runs, coordinate]
   );
   const key = (t: Trace) => [t.kind, t.xUnit, t.unit].join(' · ');
   const types = [...new Set(all.map((a) => key(a.t)))];
-  const active = types.includes(choice) ? choice : types[0],
+  const selectedType = all.find((a) => a.t.kind === choice);
+  const active = selectedType ? key(selectedType.t) : types[0],
     displayed = all.filter((a) => key(a.t) === active);
   const chosen = displayed[channel] ?? displayed[0],
     cursor = chosen?.t.points[Math.min(index, chosen.t.points.length - 1)];
@@ -124,7 +134,7 @@ export function SpectrumPlot({
           <select
             value={active ?? ''}
             onChange={(e) => {
-              select(e.target.value);
+              select(all.find((a) => key(a.t) === e.target.value)!.t.kind);
               selectChannel(0);
               setIndex(0);
             }}

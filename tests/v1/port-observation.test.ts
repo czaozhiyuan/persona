@@ -5,11 +5,12 @@ import { parseProjectJson, serializeProjectJson } from '../../src/storage/v1/pro
 import { analysisPointSnapshot } from '../../src/engine/v1/analysis-parameters';
 import { runSpectrumGraph } from '../../src/engine/v1/spectrum-run';
 import { defaultSpectrum, portRequest, readPortMetric } from '../../src/engine/v1/port-observation';
-import { describeSpectrum } from '../../src/workbench/v1/figure/spectrum-data';
+import { describeSpectrum, displayTrace } from '../../src/workbench/v1/figure/spectrum-data';
 import { groupModule } from '../../src/state/v1/group-module';
 import { planDissolveModule } from '../../src/state/v1/dissolve-module';
 import { instantiateModule } from '../../src/state/v1/instantiate-module';
 import { removeTopologyInstance } from '../../src/state/v1/remove-topology-object';
+import { observationVisibilityKeys } from '../../src/model/v1/analysis';
 import type { EndpointRef, Project } from '../../src/model/v1/types';
 import { builtInDefinitions } from '../../src/library/v1/built-in';
 import type { SpectrumRun } from '../../src/engine/v1/spectrum-device';
@@ -80,7 +81,7 @@ test('the shared ring, detector and module ports observe a single physical solve
       1,
       'now'
     );
-    const trace = fig.traces.find((t) => t.kind === '光谱线功率')!;
+    const trace = displayTrace(fig.traces.find((t) => t.kind === '光谱线功率')!, coordinate);
     assert.equal(trace.unit, 'dBm');
     assert.equal(trace.xUnit, { absolute: 'THz', wavelength: 'nm', offset: 'GHz' }[coordinate]);
     assert.ok(trace.points.length > 1 && trace.points.every(([x], i) => !i || x > trace.points[i - 1][0]));
@@ -92,11 +93,21 @@ test('stable port and reference identities survive grouping, ungrouping and copy
     inside = p.analyses!.find((c) => c.id === 'inside')!;
   const project = {
     ...p,
-    analyses: [{ ...inside, spectrum: { ...settings, reference: endpoint('mod/divide', 'RF_IN') } }],
+    analyses: [
+      {
+        ...inside,
+        figure: {
+          ...inside.figure!,
+          hiddenMetrics: [observationVisibilityKeys(inside.modelId, inside.observations)[1]],
+        },
+        spectrum: { ...settings, reference: endpoint('mod/divide', 'RF_IN') },
+      },
+    ],
   };
   const round = (p: Project) => parseProjectJson(serializeProjectJson(p));
   const grouped = round(groupModule(project, [['cw'], ['rf'], ['mod']], '发射机', 'tx', 'tx-def'));
   const moved = grouped.analyses![0];
+  assert.deepEqual(moved.figure!.hiddenMetrics, [observationVisibilityKeys(moved.modelId, moved.observations)[1]]);
   assert.deepEqual(moved.spectrum!.reference!.instancePath, ['tx', 'mod', 'divide']);
   assert.deepEqual(moved.scanParameters![0].instancePath, ['tx', 'mod']);
   assert.deepEqual(moved.observations[0].target.endpoint!.instancePath, ['tx', 'mod']);

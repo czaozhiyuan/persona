@@ -47,7 +47,51 @@ try {
   assert.ok(initial.runs[0].metrics.find((x) => x.id === 'rf-gain').reading.availability === 'available');
   assert.ok(dc(initial.runs[0]) > 0);
   assert.equal(await panel.getByLabel('显示图形').locator('option').count(), 5);
+  assert.ok(initial.series.length === 2 && initial.series.every((s) => s.label.startsWith('当前')));
+  await download('导出 CSV', 'initial.csv');
+  assert.ok(!readFileSync(join(output, 'initial.csv'), 'utf8').includes('"comparison",'));
   await button('保留本次曲线作对比', figure).click();
+  async function verifyOverlay(coordinate, unit, file) {
+    await figure.getByLabel('光谱横轴').selectOption(coordinate);
+    await status('新计算').waitFor();
+    await panel.getByLabel('显示图形').selectOption({ label: '光谱线功率 · ' + unit + ' · dBm' });
+    const m = await metadata();
+    assert.deepEqual(
+      m.runs.map((r) => r.analysis.spectrum.coordinate),
+      [coordinate, 'offset']
+    );
+    assert.deepEqual(
+      m.series.map((s) => [s.label.split(' ')[0], s.xUnit]),
+      [
+        ['当前', unit],
+        ['当前', unit],
+        ['对比', unit],
+        ['对比', unit],
+      ]
+    );
+    await download('导出 CSV', file);
+    const rows = readFileSync(join(output, file), 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .slice(1)
+      .map((line) => line.slice(1, -1).split('","'));
+    for (const role of ['current', 'comparison']) {
+      const records = rows.filter((r) => r[0] === role && r[1].includes('THROUGH'));
+      assert.ok(records.length > 2 && records.every((r, i) => r[4] === unit && (!i || +r[3] > +records[i - 1][3])));
+    }
+    const select = panel.getByLabel('游标曲线');
+    await select.selectOption({ index: 2 });
+    await panel.getByLabel('游标采样').fill('1');
+    const historical = rows.filter((r) => r[0] === 'comparison' && r[1].includes('THROUGH'))[1];
+    const label = await panel.getByLabel('游标采样').locator('..').innerText();
+    assert.ok(label.includes(Number((+historical[3]).toPrecision(7)) + ' ' + unit), label);
+    return rows.filter((r) => r[0] === 'comparison' && r[1].includes('THROUGH'));
+  }
+  const thz = await verifyOverlay('absolute', 'THz', 'absolute.csv');
+  const nm = await verifyOverlay('wavelength', 'nm', 'wavelength.csv');
+  assert.equal(thz.length, nm.length);
+  assert.ok(Math.abs(+thz[0][3] * +nm.at(-1)[3] - 299792.458) < 1e-8);
+  assert.equal(thz[0][5], nm.at(-1)[5]);
   await figure.getByLabel('光谱横轴').selectOption('wavelength');
   await status('新计算').waitFor();
   await panel.getByLabel('显示图形').selectOption({ label: '光谱线功率 · nm · dBm' });
@@ -83,6 +127,40 @@ try {
   await figure.getByLabel('已保存分析').selectOption('ports');
   await status('新计算').waitFor();
 
+  await figure.getByLabel('已保存分析').selectOption('bias-sweep');
+  await figure.getByLabel('观察指标 1').selectOption('optical-target');
+  const selectPort = async (i, id) => {
+    const port = figure.getByLabel('观察端口 ' + i);
+    await port.selectOption(
+      await port
+        .locator('option')
+        .filter({ hasText: new RegExp('ring:' + id + '$') })
+        .getAttribute('value')
+    );
+  };
+  await selectPort(1, 'THROUGH');
+  await button('添加观察点', figure).click();
+  await figure.getByLabel('观察指标 2').selectOption('optical-target');
+  await selectPort(2, 'DROP');
+  await button('运行扫描', figure).click();
+  await status('新计算').waitFor();
+  const scan = figure.getByRole('region', { name: 'Figure 结果', exact: true });
+  const through = scan.getByRole('checkbox', { name: /THROUGH/i }),
+    drop = scan.getByRole('checkbox', { name: /DROP/i });
+  await through.uncheck();
+  async function onlyDrop() {
+    assert.equal(await through.isChecked(), false);
+    assert.equal(await drop.isChecked(), true);
+    const m = JSON.parse(await scan.locator('svg metadata').textContent());
+    assert.equal(m.series.length, 1);
+    assert.match(m.series[0].label, /DROP/i);
+    await download('导出 CSV', 'drop.csv');
+    const rows = readFileSync(join(output, 'drop.csv'), 'utf8').trim().split(/\r?\n/).slice(1);
+    assert.ok(rows.length > 1 && rows.every((row) => row.split('","')[1].includes('DROP')));
+  }
+  await onlyDrop();
+  await button('保存分析设置', figure).click();
+  await status('新计算').waitFor();
   const saved = page.waitForEvent('download');
   await projectMenu('保存工程');
   await (await saved).saveAs(join(output, 'project.json'));
@@ -109,6 +187,10 @@ try {
   assert.equal(await figure.getByLabel('光谱横轴').inputValue(), 'wavelength');
   assert.ok(Math.abs(dc(reopened.runs[0]) / dc(initial.runs[0]) - 10 ** 0.3) < 1e-9);
   assert.equal(dc(reopened.runs[1]), dc(initial.runs[0]));
+  await verifyOverlay('wavelength', 'nm', 'restored.csv');
+  await figure.getByLabel('已保存分析').selectOption('bias-sweep');
+  await status('新计算').waitFor();
+  await onlyDrop();
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
   assert.ok(workers.length >= 15 && workers.every((url) => /^(blob|data):/.test(url)));

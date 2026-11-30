@@ -1,4 +1,4 @@
-import type { AnalysisConfiguration } from '../../../model/v1/analysis';
+import type { AnalysisConfiguration, SpectrumSettings } from '../../../model/v1/analysis';
 import type { Project } from '../../../model/v1/types';
 import { analysisInputs, listAnalysisParameters } from '../../../engine/v1/analysis-parameters';
 import { solveAnalysisPoint } from '../../../engine/v1/analysis-model';
@@ -20,7 +20,23 @@ export type Trace = {
   unit: string;
   method: string;
   points: [number, number][];
+  opticalCarrierHz?: number;
 };
+
+// Optical traces store signed offsets in Hz so each projection starts from the captured physical grid.
+export function displayTrace(trace: Trace, coordinate: SpectrumSettings['coordinate']): Trace {
+  const carrier = trace.opticalCarrierHz;
+  if (carrier === undefined) return trace;
+  const xUnit = { offset: 'GHz', absolute: 'THz', wavelength: 'nm' }[coordinate];
+  const axis = { offset: '相对载频', absolute: '绝对光频率', wavelength: '真空波长' }[coordinate];
+  const points = trace.points.map(([offset, value]): [number, number] => {
+    const hz = carrier + offset;
+    const x = coordinate === 'offset' ? offset / 1e9 : coordinate === 'absolute' ? hz / 1e12 : 299792458e9 / hz;
+    return [x, value];
+  });
+  if (coordinate === 'wavelength') points.reverse();
+  return { ...trace, xUnit, method: axis + '；' + trace.method, points };
+}
 const dbm = (w: number) => (w === 0 ? -Infinity : 30 + 10 * Math.log10(w));
 export function describeSpectrum(
   project: Project,
@@ -38,8 +54,24 @@ export function describeSpectrum(
   for (const o of run.observations) {
     if (!selected.has(signalPortKey(o.endpoint))) continue;
     const name = [...o.endpoint.instancePath, o.endpoint.portId].join('/');
-    function trace(kind: string, xUnit: string, unit: string, method: string, points: [number, number][], suffix = '') {
-      traces.push({ label: name + suffix, kind, xUnit, unit, method, points: points.sort((a, b) => a[0] - b[0]) });
+    function trace(
+      kind: string,
+      xUnit: string,
+      unit: string,
+      method: string,
+      points: [number, number][],
+      suffix = '',
+      opticalCarrierHz?: number
+    ) {
+      traces.push({
+        label: name + suffix,
+        kind,
+        xUnit,
+        unit,
+        method,
+        opticalCarrierHz,
+        points: points.sort((a, b) => a[0] - b[0]),
+      });
     }
     if (o.signal.type === 'OPTICAL') {
       let modes: ReturnType<typeof opticalModes>;
@@ -49,28 +81,19 @@ export function describeSpectrum(
         details.push(name + ' · ' + (error instanceof Error ? error.message : String(error)));
         continue;
       }
-      const { fields, carrier } = modes;
-      const xUnit = { offset: 'GHz', absolute: 'THz', wavelength: 'nm' }[s.coordinate];
-      const xlabel = { offset: '相对载频', absolute: '绝对光频率', wavelength: '真空波长' }[s.coordinate];
+      const { fields } = modes;
       if (!fields.length) details.push(name + ' · 零光场（无谱线）');
       for (const f of fields) {
         const power: [number, number][] = [],
           phase: [number, number][] = [];
         for (const l of f.lines) {
-          const absolute = f.carrierHz + l.frequencyHz;
-          const x =
-            s.coordinate === 'offset'
-              ? l.frequencyHz / 1e9
-              : s.coordinate === 'absolute'
-                ? absolute / 1e12
-                : 299792458e9 / absolute;
-          power.push([x, dbm(squaredMagnitude(l.amplitude))]);
-          phase.push([x, (Math.atan2(l.amplitude.im, l.amplitude.re) * 180) / Math.PI]);
+          power.push([l.frequencyHz, dbm(squaredMagnitude(l.amplitude))]);
+          phase.push([l.frequencyHz, (Math.atan2(l.amplitude.im, l.amplitude.re) * 180) / Math.PI]);
         }
         const suffix = ' · ' + f.polarization + ' / ' + (f.coherenceId ?? '独立场');
-        const method = xlabel + '；参考载频 ' + carrier + ' Hz；正光频率；光场 Fourier 系数';
-        trace('光谱线功率', xUnit, 'dBm', method + '，|E|² W', power, suffix);
-        trace('光场复相位', xUnit, 'deg', method + '，arg E', phase, suffix);
+        const method = '参考载频 ' + f.carrierHz + ' Hz；正光频率；光场 Fourier 系数';
+        trace('光谱线功率', 'Hz', 'dBm', method + '，|E|² W', power, suffix, f.carrierHz);
+        trace('光场复相位', 'Hz', 'deg', method + '，arg E', phase, suffix, f.carrierHz);
       }
     } else if (o.rfPower) {
       const r = o.rfPower;
