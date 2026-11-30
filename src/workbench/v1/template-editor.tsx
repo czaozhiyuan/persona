@@ -14,6 +14,7 @@ import { readPower, TemplatePower } from './template-power';
 import { TemplateSwitch, readSwitchStates } from './template-switch';
 import { TemplateModule } from './template-module';
 import { controlTransferKind, conversionCandidates } from './properties/add-conversion';
+import { rfToneParameters } from '../../library/v1/built-in';
 import { TemplateParameter } from './template-parameter';
 
 export function TemplateEditor({ initial, definitions, hidden, save, cancel, report }: {
@@ -99,7 +100,12 @@ export function TemplateEditor({ initial, definitions, hidden, save, cancel, rep
       <TemplateParameter parameter={p} change={param => edit({ ...draft, parameters: parameters.map(other => other.id === p.id ? param : other) })}
         remove={() => edit({ ...draft, parameters: parameters.filter(other => other.id !== p.id) })} />
     </details>)}<button onClick={() => edit({ ...draft, parameters: [...parameters, { id: crypto.randomUUID(), name: '新参数',
-      kind: 'numeric', unit: 'dB', valueKind: 'fixed', overridable: true }] })}>添加参数</button></section>
+      kind: 'numeric', unit: 'dB', valueKind: 'fixed', overridable: true }] })}>添加参数</button>
+      {draft.kind === 'component' && draft.fieldModel === 'rf-tones' && <button onClick={() => {
+        let index = 1;
+        while (rfToneParameters(index).some(tone => parameters.some(p => p.id === tone.id))) index++;
+        edit({ ...draft, parameters: [...parameters, ...rfToneParameters(index)] });
+      }}>添加 RF 音调</button>}</section>
     {draft.kind === 'module' ? <TemplateModule occurrence={occurrence} module={draft} definitions={definitions} hidden={hidden} change={edit} /> : <section><h3>传输关系</h3>
       {rows.map(({ key, transfer }) => <details key={key} className="template-transfer" onChange={event => {
         const select = event.target;

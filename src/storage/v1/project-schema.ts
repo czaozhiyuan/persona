@@ -1,5 +1,5 @@
 import { dmlModes, receiverModes } from '../../model/v1/device';
-import { componentIconKeys } from '../../model/v1/types';
+import { componentIconKeys, fieldModelIds } from '../../model/v1/types';
 import type { Project } from '../../model/v1/types';
 
 export class ProjectStructureError extends Error {
@@ -110,7 +110,7 @@ const parameterValue: Check = (value, path) => {
 };
 const parameter = byKind({
   numeric: shape({
-    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'km', 'ps/(nm·km)', 'A/W', 'V/W', 'W/V', 'W/A', 'A/V', 'deg', 'dB/Hz', 'W/Hz', 'A²/Hz', 'K', 'ohm', 'ratio', '%'),
+    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'km', 'ps', 'ps/(nm·km)', 'A/W', 'V/W', 'W/V', 'W/A', 'A/V', 'deg', 'dB/Hz', 'W/Hz', 'A²/Hz', 'K', 'ohm', 'ratio', '%'),
     valueKind: oneOf('fixed', 'rfCurve', 'channelTable', 'rfValue', 'opticalValue'),
   }, { overridable: boolean, range: shape({}, limits), defaultValue: empirical }),
   enum: shape({ ...identity, kind: oneOf('enum'), options: list(text) }, { overridable: boolean, defaultValue: text }),
@@ -151,7 +151,7 @@ const transfer = byKind({
 const definition = { ...identity, ports: list(port) };
 const footprint = { widthMm: number, depthMm: number };
 const component = shape({ ...definition, kind: oneOf('component') }, {
-  controlRouting: boolean,
+  controlRouting: boolean, fieldModel: oneOf(...fieldModelIds),
   wdm: boolean,
   iconKey: oneOf(...componentIconKeys),
   physicalFootprint: shape(footprint),

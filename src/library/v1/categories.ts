@@ -3,8 +3,8 @@ import type { LibraryDefinition } from './project-snapshots';
 
 const categories = [
   ['光电器件', ['library-laser', 'library-dml', 'library-optical-source', 'library-mzm', 'library-pd', 'library-optical-switch',
-    'library-optical-amplifier', 'library-optical-attenuator', 'library-splitter', 'library-fiber', 'library-circulator', 'library-isolator', 'library-sfp', 'library-wdm']],
-  ['射频器件', ['library-rf-amplifier', 'library-rf-attenuator']],
+    'library-optical-amplifier', 'library-optical-attenuator', 'library-splitter', 'library-field-coupler', 'library-optical-phase', 'library-optical-delay', 'library-fiber', 'library-circulator', 'library-isolator', 'library-sfp', 'library-wdm']],
+  ['射频器件', ['library-rf-amplifier', 'library-rf-attenuator', 'library-rf-tones', 'library-rf-two-tones', 'library-rf-divider']],
   ['电源与控制', ['library-dc-supply', 'library-dc-converter', 'library-pcb']],
   ['我的模板', []],
   ['示例模板', ['library-rf-gain', 'library-rf-stage']],

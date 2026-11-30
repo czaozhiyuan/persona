@@ -4,7 +4,18 @@ import { signalPortKey } from './signal-graph';
 import { compileSpectrumGraph, type SpectrumNode, type SpectrumVertex } from './spectrum-graph';
 import { signalProblem, signalSize, spectrumDeviceModels } from './spectrum-device';
 import type { DeviceSignal, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumProgress, SpectrumRequest, SpectrumRun } from './spectrum-device';
-import { SpectrumError } from './discrete-fourier';
+import { multiply, SpectrumError } from './discrete-fourier';
+
+function signalAt(pin: SpectrumVertex) {
+  const signal = pin.net?.signal;
+  if (!signal || pin.net?.invalid) return;
+  if (signal.type !== 'OPTICAL' || !pin.lossFromDriverDb) return signal;
+  if (pin.received) return pin.received;
+  const attenuation = { re: 10 ** (-pin.lossFromDriverDb / 20), im: 0 };
+  pin.received = { ...signal, reference: { ...signal.reference, plane: [...pin.ref.instancePath, pin.ref.portId].join('/') },
+    fields: signal.fields?.map(field => ({ ...field, lines: field.lines.map(line => ({ ...line, amplitude: multiply(line.amplitude, attenuation) })) })) };
+  return pin.received;
+}
 
 /** External dependencies only. A model's analytic internal feedback is evaluated inside its one device call. */
 function dependencyOrder(nodes: readonly SpectrumNode[], diagnostics: SpectrumDiagnostic[]) {
@@ -67,7 +78,7 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
       for (const p of node.ports) {
         if (p.role?.role !== 'in') continue;
         const net = p.net!;
-        let signal = net.invalid ? undefined : net.signal;
+        let signal = signalAt(p);
         if (!signal && !net.invalid && net.floatingInput && p.role.optionalZero) {
           signal = p.role.optionalZero;
           if (signalSize(signal) !== 0 || !accept(signal,p)) {
@@ -81,7 +92,8 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
         try {
           const parameters = (instance.definition.parameters ?? []).map(p => describeAnalysisParameter(hierarchy,
             {instancePath:instance.instancePath,parameterId:p.id})!);
-          const outputs = model.evaluate({instance,inputs,parameters,sources:node.sources});
+          const outputs = model.evaluate({instance,inputs,parameters,sources:node.sources,
+            diagnose: (portId, reason) => issue({ instancePath: instance.instancePath, portId }, reason, 'unsupported') });
           const pins = node.ports.filter(p=>p.role?.role === 'out');
           for (const id of outputs.keys()) if (ports.get(signalPortKey({instancePath:instance.instancePath,portId:id}))?.role?.role !== 'out') {
             node.invalid = true; issue({instancePath:instance.instancePath,portId:id},'模型返回了未声明的输出。','outside-domain');
@@ -107,7 +119,8 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
   }
   for (const endpoint of request.observations) {
     const pin = ports.get(signalPortKey(endpoint));
-    if (pin?.net?.signal && !pin.net.invalid) result.observations.push({endpoint,signal:pin.net.signal});
+    const signal = pin && signalAt(pin);
+    if (signal) result.observations.push({endpoint,signal});
     else issue(endpoint,pin ? '该观察端口没有可用频谱。' : '观察端口已不存在或不属于模拟信号域。');
   }
   return result;
