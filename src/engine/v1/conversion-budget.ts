@@ -85,7 +85,7 @@ const supplyFailure = {
 const noNf = () => unavailable('dB', '跨域链路未建模噪声系数。');
 const beyondSmallSignal = (depth: BudgetMetric<'ratio'>) => depth.availability === 'available' && depth.value > 0.3;
 
-export function createConversionPathBudget(graph: SignalGraph) {
+export function createConversionPathBudget(graph: SignalGraph, { workingPointOutsideBand = false } = {}) {
   const { showPath } = createPathNames(graph.instances);
   const opticalBudget = createOpticalBudgetForGraph(graph);
   const instances = new Map(graph.instances.map(item => [JSON.stringify(item.instancePath), item]));
@@ -122,9 +122,9 @@ export function createConversionPathBudget(graph: SignalGraph) {
       return { status: 'error', frequencyGHz, gainDb: unavailable('dB', problem.reason), nfDb: noNf(),
         powerDbm: unavailable('dBm', problem.reason), rfPorts, segments, rfStages, diagnostics: [problem] };
     }
-    if (!isRfFrequency(frequencyGHz)) {
-      return failed({ code: 'invalid_frequency', reason: '射频频率须在 0 至 67 GHz 范围内。' });
-    }
+    const inBand = isRfFrequency(frequencyGHz);
+    const invalidFrequency = () => failed({ code: 'invalid_frequency', reason: '射频频率须在 0 至 67 GHz 范围内。' });
+    if (!inBand && !(workingPointOutsideBand && Number.isFinite(frequencyGHz) && frequencyGHz > 0)) return invalidFrequency();
     let blocked: Diagnostic | undefined;
     if (path.status !== 'resolved') {
       blocked = { code: path.status, endpoint: path.endpoint, reason: path.reason };
@@ -261,6 +261,8 @@ export function createConversionPathBudget(graph: SignalGraph) {
       recordRfPower(trace.edges[i].to);
     }
 
+    // A DSB analysis may use the transmitter working point above the RF budget bandwidth.
+    if (!inBand) return invalidFrequency();
     if (blocked) {
       gainDb = unavailable('dB', blocked.reason);
       powerDbm = unavailable('dBm', blocked.reason);
