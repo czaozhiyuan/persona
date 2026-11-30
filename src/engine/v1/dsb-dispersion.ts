@@ -48,7 +48,7 @@ const rejected = (reason: string, failure: SimulationFailureStatus): ReadMetric 
 
 export const prepareDsbDispersion: AnalysisModel['prepare'] = (project, excitation, settings) => {
   const resolver = createPathResolver(project);
-  const conversionBudget = createConversionPathBudget(resolver.graph);
+  const conversionBudget = createConversionPathBudget(resolver.graph, { workingPointOutsideBand: true });
   const instances = new Map(resolver.graph.instances.map(i => [JSON.stringify(i.instancePath), i]));
   const sources = excitation.opticalSources?.map(s => ({ ...s.endpoint, channelId: s.channelId }));
   const cache = new Map<string, ReadMetric>();
@@ -69,7 +69,8 @@ export const prepareDsbDispersion: AnalysisModel['prepare'] = (project, excitati
     for (const edge of trace.edges.slice(modulator.edgeIndex + 1, detector.edgeIndex)) {
       const { source } = edge;
       if (source.kind === 'connection' || source.kind === 'cableCore' || source.kind === 'portMapping') continue;
-      if (source.kind !== 'transfer' || source.transfer.kind !== 'optical' || source.transfer.channelIds?.length)
+      if (source.kind !== 'transfer' || source.transfer.kind !== 'optical' ||
+        (edge.channels.kind === 'preserve' && edge.channels.channelIds?.length))
         return rejected('该光段包含选频、波长转换或其他未支持的传输，不能使用无光域滤波的 DSB 模型。', 'unsupported');
       const fiber = source.transfer.fiber;
       if (!fiber) continue;
@@ -89,8 +90,11 @@ export const prepareDsbDispersion: AnalysisModel['prepare'] = (project, excitati
     const response = dsbResponse(accumulated, wavelength, settings.frequencyGHz);
     const budget = excitation.inputPowerDbm !== undefined && settings.frequencyGHz !== undefined
       ? conversionBudget(path, { ...excitation, frequencyGHz: settings.frequencyGHz }) : undefined;
-    if (budget?.segments.some(s => s.extrapolated))
+    const segment = budget?.segments[0];
+    if (segment?.extrapolated)
       return rejected('当前驱动超出小信号工作范围。', 'outside-domain');
+    if (segment?.modulationDepth.availability === 'unavailable')
+      return rejected('无法确认小信号工作点：' + segment.modulationDepth.reason, segment.modulationDepth.failure ?? 'missing');
     return id => {
       if (id === 'dsb-first-null') return response.firstNull;
       if (id === 'dsb-amplitude') return response.amplitude;

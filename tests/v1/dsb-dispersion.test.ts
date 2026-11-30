@@ -97,6 +97,44 @@ test('normalized readings need an eligible RF path and fiber only downstream of 
     assert.ok(!model.results.some(r => r.id === 'dsb-power'));
 });
 
+test('a port-selected demux rejects DSB like an explicitly filtered transfer; a single-channel laser alone is allowed', () => {
+  const p = withFiber([{ length: 10, dispersion: 16 }]);
+  const channels = ['DWDM_CH28', 'DWDM_CH30'] as const;
+  const laser = { instancePath: ['laser'], portId: 'OPT_OUT' };
+  const settings = { customWavelengthNm: undefined, excitation: { inputPowerDbm: -10,
+    opticalSources: [{ endpoint: laser, channelId: channels[0] }] } };
+  assert.ok(run(p, settings).every(r => r.status === 'ok'));
+  for (const explicit of [false, true]) {
+    const demux: ComponentDefinition = { id: 'demux', name: 'Demux', kind: 'component',
+      ports: [{ id: 'COM', type: 'OPTICAL', direction: 'in' },
+        ...channels.map(id => ({ id, type: 'OPTICAL' as const, direction: 'out' as const, channelIds: [id] }))],
+      transfers: channels.map(id => ({ kind: 'optical', fromPortId: 'COM', toPortId: id,
+        insertionLossDb: fixed(1), ...(explicit && { channelIds: [id] }) })) };
+    const filtered = { ...p, componentDefinitions: [...p.componentDefinitions, demux],
+      moduleDefinitions: p.moduleDefinitions.map(m => m.id !== p.rootModuleDefinitionId ? m : { ...m,
+        instances: [...m.instances, { id: 'demux1', definitionId: demux.id, name: 'Demux' }],
+        connections: [...m.connections!.map(c => c.id === 'detector-fiber' ? { ...c, to: from('demux1', 'COM') } : c),
+          { id: 'ch28-pd', from: from('demux1', channels[0]), to: from('pd1', 'OPT_IN') }] }) };
+    const results = run(parseProjectJson(serializeProjectJson(filtered)), settings);
+    assert.deepEqual(results.map(r => r.status), Array(4).fill('unsupported'));
+  }
+});
+
+test('DSB checks the actual loaded drive on both sides of the base RF gain bandwidth', () => {
+  const p = withFiber([{ length: 10, dispersion: 16 }]);
+  for (const frequencyGHz of [67, 67.125]) {
+    const high = run(p, { frequencyGHz, excitation: { inputPowerDbm: 20 } });
+    assert.deepEqual(high.map(r => r.status), Array(4).fill('outside-domain'));
+    const low = run(p, { frequencyGHz, excitation: { inputPowerDbm: -10 } });
+    assert.deepEqual(low.map(r => r.status), ['ok', 'ok', 'ok', frequencyGHz === 67 ? 'ok' : 'outside-domain']);
+  }
+  const bounded: Project = { ...p, instanceSettings: p.instanceSettings!.map(s => s.instancePath[0] !== 'mzm' ? s : {
+    ...s, parameterOverrides: { ...s.parameterOverrides, vPi: { kind: 'rfCurve', points: [[0, 5], [67, 5]] } },
+  }) };
+  const outside = run(parseProjectJson(serializeProjectJson(bounded)), { frequencyGHz: 67.125 });
+  assert.ok(outside.every(r => r.status === 'outside-domain' && r.reason.includes('Vπ')));
+});
+
 test('generic frequency and length sweeps preserve sample coordinates and invalidate results on project edits', async () => {
   const store = createProjectStore(withFiber([{ length: 10, dispersion: 16 }]));
   const before = store.getSnapshot(), runner = createAnalysisSweepRunner(store);
