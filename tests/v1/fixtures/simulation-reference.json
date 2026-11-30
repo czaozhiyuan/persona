@@ -1,0 +1,312 @@
+{
+  "archive": {
+    "name": "link_model_V4.0.rar",
+    "sha256": "5f44a55035769367d1a82c538cc537d5ee8b23524f9afada7f21483f7bb612bf",
+    "verification": "Source inspection and independent formula evaluation; MATLAB GUI was not run."
+  },
+  "constantSets": {
+    "legacy": {
+      "kB": { "value": 1.38e-23, "unit": "J/K" },
+      "q": { "value": 1.602e-19, "unit": "C" },
+      "c": { "value": 300000000, "unit": "m/s" }
+    },
+    "SI": {
+      "kB": { "value": 1.380649e-23, "unit": "J/K" },
+      "q": { "value": 1.602176634e-19, "unit": "C" },
+      "c": { "value": 299792458, "unit": "m/s" },
+      "T0": { "value": 290, "unit": "K" }
+    }
+  },
+  "tolerances": {
+    "absolute-dB": {
+      "kind": "absolute",
+      "limit": 0.001
+    },
+    "relative-linear": {
+      "kind": "relative",
+      "limit": 0.000001
+    },
+    "absolute-zero": {
+      "kind": "absolute",
+      "limit": 1e-12
+    }
+  },
+  "vectors": [
+    {
+      "id": "legacy-mzm",
+      "classification": "legacy-formula",
+      "source": "GUI_MZM.m:140-197",
+      "domain": "Small signal, quadrature, matched resistive RF ports, per-tone intercept.",
+      "receiver": "parallel50",
+      "constants": "legacy",
+      "inputs": {
+        "laser": { "value": 17, "unit": "dBm" },
+        "maxTransmissionLoss": { "value": 5, "unit": "dB" },
+        "extraLoss": { "value": 0, "unit": "dB" },
+        "bias": { "value": 90, "unit": "deg" },
+        "vPi": { "value": 5, "unit": "V" },
+        "rho": { "value": 0.7, "unit": "A/W" },
+        "rin": { "value": -160, "unit": "dBc/Hz" },
+        "resistance": { "value": 50, "unit": "ohm" },
+        "temperature": { "value": 300, "unit": "K" }
+      },
+      "expected": {
+        "pdPower": { "value": 7.924465962, "unit": "mW", "tolerance": "relative-linear" },
+        "dc": { "value": 5.547126174, "unit": "mA", "tolerance": "relative-linear" },
+        "gain": { "value": -21.196241572, "unit": "dB", "tolerance": "absolute-dB" },
+        "nf": { "value": 33.145400488, "unit": "dB", "tolerance": "absolute-dB" },
+        "sfdr": { "value": 109.28126801, "unit": "dB·Hz^(2/3)", "tolerance": "absolute-dB" },
+        "p1dB": { "value": 13.579400087, "unit": "dBm", "tolerance": "absolute-dB" },
+        "iip3": { "value": 23.067302503, "unit": "dBm/tone", "tolerance": "absolute-dB" }
+      },
+      "notes": "Legacy NF uses device T in the denominator. SFDR uses a fixed 174 dB offset. Input P1dB uses -0.4 + 20 log10(Vpi), an approximation."
+    },
+    {
+      "id": "legacy-dml",
+      "classification": "legacy-formula",
+      "source": "GUI_LD.m:556-608",
+      "domain": "Above threshold, equal 50 ohm RF ports, linear slope.",
+      "receiver": "parallel50",
+      "constants": "legacy",
+      "inputs": {
+        "slope": { "value": 0.15, "unit": "W/A" },
+        "bias": { "value": 33, "unit": "mA" },
+        "threshold": { "value": 10, "unit": "mA" },
+        "rho": { "value": 0.8, "unit": "A/W" },
+        "loss": { "value": 0, "unit": "dB" },
+        "resistance": { "value": 50, "unit": "ohm" },
+        "rin": { "value": -150, "unit": "dBc/Hz" },
+        "temperature": { "value": 290, "unit": "K" }
+      },
+      "expected": {
+        "power": { "value": 3.45, "unit": "mW", "tolerance": "relative-linear" },
+        "dc": { "value": 2.76, "unit": "mA", "tolerance": "relative-linear" },
+        "gain": { "value": -24.436974992, "unit": "dB", "tolerance": "absolute-dB" },
+        "nf": { "value": 36.385508384, "unit": "dB", "tolerance": "absolute-dB" }
+      },
+      "notes": "Legacy RIN term has an extra factor 1/2 before matched-load division by 4; do not carry that factor into one-sided production RIN."
+    },
+    {
+      "id": "legacy-cascade",
+      "classification": "legacy-formula",
+      "source": "sys.m:80-131",
+      "domain": "Three independent, matched small-signal stages; intercepts input-referred.",
+      "receiver": "not-applicable",
+      "constants": "legacy",
+      "inputs": {
+        "gains": {
+          "value": [
+            15,
+            -23,
+            20
+          ],
+          "unit": "dB"
+        },
+        "nfs": {
+          "value": [
+            8,
+            35,
+            6
+          ],
+          "unit": "dB"
+        },
+        "iips": {
+          "value": [
+            35,
+            20,
+            35
+          ],
+          "unit": "dBm/tone"
+        }
+      },
+      "expected": {
+        "gain": { "value": 12, "unit": "dB", "tolerance": "absolute-dB" },
+        "nf": { "value": 20.972130154, "unit": "dB", "tolerance": "absolute-dB" },
+        "iip3": { "value": 4.994971657, "unit": "dBm/tone", "tolerance": "absolute-dB" }
+      },
+      "notes": "Friis noise factors and reciprocal input intercept powers use linear quantities."
+    },
+    {
+      "id": "legacy-phase-noise",
+      "classification": "legacy-formula",
+      "source": "sys.m:750-764; contrast sys.m:307-342",
+      "domain": "Independent noise terms at the same offset and carrier reference.",
+      "receiver": "not-applicable",
+      "constants": "legacy",
+      "inputs": {
+        "levels": {
+          "value": [
+            -130,
+            -140
+          ],
+          "unit": "dBc/Hz"
+        }
+      },
+      "expected": {
+        "sum": { "value": -129.586073148, "unit": "dBc/Hz", "tolerance": "absolute-dB" }
+      },
+      "notes": "Sum uncorrelated linear densities. The old added-noise estimate F*k*T*B/Prf used B=1 Hz; it does not establish a measured phase-quadrature fraction."
+    },
+    {
+      "id": "legacy-dispersion",
+      "classification": "legacy-formula",
+      "source": "GUI_MZM.m:925-968",
+      "domain": "Ideal double-sideband intensity detection, positive D and L; first RF power null.",
+      "receiver": "not-applicable",
+      "constants": "legacy",
+      "inputs": {
+        "wavelength": { "value": 1550, "unit": "nm" },
+        "dispersion": { "value": 16, "unit": "ps/(nm·km)" },
+        "length": { "value": 10, "unit": "km" }
+      },
+      "expected": {
+        "firstNull": { "value": 19.753949539, "unit": "GHz", "tolerance": "relative-linear" }
+      },
+      "notes": "The archive uses c=3e8 m/s in cos²(pi*lambda²*f²*D*L/c)."
+    },
+    {
+      "id": "loaded-rf",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "Loaded single tone at RF input; separate output impedance.",
+      "receiver": "not-applicable",
+      "constants": "SI",
+      "inputs": {
+        "power": { "value": 0.001, "unit": "W" },
+        "inputR": { "value": 50, "unit": "ohm" },
+        "peak": { "value": 1, "unit": "Vpk" },
+        "outputR": { "value": 75, "unit": "ohm" }
+      },
+      "expected": {
+        "dbm": { "value": 0, "unit": "dBm", "tolerance": "absolute-zero" },
+        "peakPower": { "value": 0.01, "unit": "W", "tolerance": "relative-linear" },
+        "peakDbm": { "value": 10, "unit": "dBm", "tolerance": "absolute-dB" },
+        "rms": { "value": 0.22360679774997896, "unit": "Vrms", "tolerance": "relative-linear" },
+        "vpk": { "value": 0.31622776601683794, "unit": "Vpk", "tolerance": "relative-linear" },
+        "vpp": { "value": 0.6324555320336759, "unit": "Vpp", "tolerance": "relative-linear" },
+        "outPower": { "value": 0.006666666666666667, "unit": "W", "tolerance": "relative-linear" }
+      },
+      "notes": "Vrms=sqrt(P R); 1 Vpk at the 50 ohm input is 10 mW, at the 75 ohm output it is 1/150 W."
+    },
+    {
+      "id": "optical-field",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "One coherent optical field at the PD input; SI power normalization.",
+      "receiver": "not-applicable",
+      "constants": "SI",
+      "inputs": {
+        "real": { "value": 0.03, "unit": "√W" },
+        "imaginary": { "value": 0.04, "unit": "√W" },
+        "fieldRatio": { "value": 0.5, "unit": "ratio" },
+        "powerRatio": { "value": 0.5, "unit": "ratio" }
+      },
+      "expected": {
+        "power": { "value": 0.0025, "unit": "W", "tolerance": "relative-linear" },
+        "fieldDb": { "value": -6.02059991328, "unit": "dB", "tolerance": "absolute-dB" },
+        "powerDb": { "value": -3.01029995664, "unit": "dB", "tolerance": "absolute-dB" }
+      },
+      "notes": "|E|²=P; amplitude uses 20 log10 and power uses 10 log10. Ideal quadrature transmits half the maximum optical power."
+    },
+    {
+      "id": "equal-tones",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "Two independent equal RF tones, average power at a common loaded input.",
+      "receiver": "not-applicable",
+      "constants": "SI",
+      "inputs": {
+        "perTone": { "value": 0.001, "unit": "W/tone" },
+        "count": { "value": 2, "unit": "tones" }
+      },
+      "expected": {
+        "perToneDbm": { "value": 0, "unit": "dBm/tone", "tolerance": "absolute-zero" },
+        "totalDbm": { "value": 3.01029995664, "unit": "dBm", "tolerance": "absolute-dB" }
+      },
+      "notes": "Sum the average powers of distinct tones. MZM Vpi is specified for the loaded drive that changes the differential optical phase by pi."
+    },
+    {
+      "id": "passive-external",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "Flat response at RF output, 50 ohm external load.",
+      "receiver": "external50",
+      "constants": "SI",
+      "inputs": {
+        "rho": { "value": 0.7, "unit": "A/W" }
+      },
+      "expected": {
+        "response": { "value": 35, "unit": "V/W", "tolerance": "relative-linear" }
+      },
+      "notes": "External-load coefficient equals 50*rho."
+    },
+    {
+      "id": "passive-parallel",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "Flat response at RF output, 50 ohm internal and external resistances in parallel.",
+      "receiver": "parallel50",
+      "constants": "SI",
+      "inputs": {
+        "rho": { "value": 0.7, "unit": "A/W" }
+      },
+      "expected": {
+        "response": { "value": 17.5, "unit": "V/W", "tolerance": "relative-linear" }
+      },
+      "notes": "Loaded coefficient equals 25*rho."
+    },
+    {
+      "id": "active-loaded",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "Active receiver at 1 GHz, previously calibrated into 50 ohm.",
+      "receiver": "active50",
+      "constants": "SI",
+      "inputs": {
+        "loadedGain": { "value": 42, "unit": "V/W" },
+        "rho": { "value": 0.7, "unit": "A/W" },
+        "frequency": { "value": 1, "unit": "GHz" },
+        "responseDb": { "value": -6, "unit": "dB" }
+      },
+      "expected": {
+        "response": { "value": 42, "unit": "V/W", "tolerance": "relative-linear" }
+      },
+      "notes": "C(f) already includes responsivity, gain, loading and frequency response."
+    },
+    {
+      "id": "one-sided-density",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "Flat one-sided PSD over the specified positive-frequency bandwidth, common carrier reference.",
+      "receiver": "not-applicable",
+      "constants": "SI",
+      "inputs": {
+        "psd": { "value": 1e-15, "unit": "W/Hz" },
+        "carrier": { "value": 0.01, "unit": "W" },
+        "bandwidth": { "value": 1000000, "unit": "Hz" }
+      },
+      "expected": {
+        "absolutePsd": { "value": -120, "unit": "dBm/Hz", "tolerance": "absolute-dB" },
+        "relativePsd": { "value": -130, "unit": "dBc/Hz", "tolerance": "absolute-dB" },
+        "integrated": { "value": 1e-9, "unit": "W", "tolerance": "relative-linear" }
+      },
+      "notes": "An absolute density has a 1 mW reference; relative density uses carrier power. Integration multiplies flat density by bandwidth."
+    },
+    {
+      "id": "zero-field",
+      "classification": "physical-reference",
+      "source": "#284 physical conventions; independent closed-form SI reference",
+      "domain": "Unexcited optical field at the detector.",
+      "receiver": "not-applicable",
+      "constants": "SI",
+      "inputs": {
+        "real": { "value": 0, "unit": "√W" },
+        "imaginary": { "value": 0, "unit": "√W" }
+      },
+      "expected": {
+        "power": { "value": 0, "unit": "W", "tolerance": "absolute-zero" }
+      },
+      "notes": "Linear zero is valid. Its log representation uses the explicit log-zero status."
+    }
+  ]
+}
