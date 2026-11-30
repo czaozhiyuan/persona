@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analysisModels } from '../../../engine/v1/analysis-model';
-import { createAnalysisSweepRunner, sweepExcitations } from '../../../engine/v1/analysis-sweep';
+import { createAnalysisSweepRunner, prepareSweep, maxGridPoints, sweepExcitations } from '../../../engine/v1/analysis-sweep';
 import { maxSweepReadings } from '../../../engine/v1/sweep-sampling';
 import { signalPortKey } from '../../../engine/v1/signal-graph';
-import type { FigureSettings, ParameterBinding } from '../../../model/v1/analysis';
+import type { FigureAxisControls, FigureSettings, ParameterBinding } from '../../../model/v1/analysis';
 import type { EndpointRef, Project } from '../../../model/v1/types';
 import { createProjectStore, type ProjectStore } from '../../../state/v1/project-store';
 import type { LinkOptions, Option } from '../links/link-options';
@@ -18,6 +18,8 @@ import {
   type FigureRun,
   type SweepTask,
 } from './figure-data';
+import { AxisSampling } from './axis-sampling';
+import { GridFigure, type GridRun } from './grid-figure';
 import { FigurePlot } from './figure-plot';
 import './figure.css';
 
@@ -76,13 +78,14 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const [emptyTarget, setEmptyTarget] = useState<{ linkId: string; endpoint?: EndpointRef }>();
   const cfg = draft ?? stored ?? initial,
     f = cfg.figure;
+  const [gridRun, setGridRun] = useState<GridRun>();
   const [last, setLast] = useState<{ run: FigureRun; project: Project; key: string }>();
   const [retained, setRetained] = useState<FigureRun[]>([]);
   const [comparisonStatus, setComparisonStatus] = useState('');
   const [longReplay, setLongReplay] = useState(false);
   const replayTask = useRef<SweepTask>(undefined);
   const runNumber = useRef(0);
-  const captures = f.comparisons ?? [];
+  const captures = f.second ? [] : (f.comparisons ?? []);
   const captureKey = JSON.stringify([cfg.id, captures.map((c) => [c.id, c.time])]);
   useEffect(() => {
     for (const c of captures) runNumber.current = Math.max(runNumber.current, c.id);
@@ -163,7 +166,12 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         ? param.parameter.unit
         : ''
       : sweepExcitations[f.axis].unit;
-  const axisValue = f.axis === 'parameter' && binding ? bindingKey(binding) : f.axis;
+  const second = f.second;
+  const yParam = second?.binding && choices.find(p => bindingKey(p.binding) === bindingKey(second.binding!));
+  const yLabel = second?.axis === 'parameter' ? yParam && labelParameter(yParam.binding) + ' · ' + yParam.parameter.name
+    : second && sweepExcitations[second.axis].name;
+  const yUnit = second?.axis === 'parameter' ? (yParam?.parameter.kind === 'numeric' ? yParam.parameter.unit : '')
+    : second ? sweepExcitations[second.axis].unit : '';
   const linked = model?.capabilities.includes('rf-link');
   const linkTarget = cfg.observations.find((o) => o.target.kind === 'link')?.target;
   const linkId = linkTarget?.kind === 'link' ? linkTarget.linkId : (emptyTarget?.linkId ?? selectedLink ?? project.namedLinks?.[0]?.id ?? '');
@@ -177,6 +185,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     try {
       const prepared = prepareFigure(cfg);
       if (!model) throw new Error('分析模型或版本失效，请重新选择。');
+      if (second?.axis === 'parameter' && !yParam) throw new Error('Y 扫描参数引用失效，请重新选择。');
+      if (second) prepareSweep(project, prepared.definition);
       if (linked && !link) throw new Error('链路引用失效，请重新选择。');
       if (f.axis === 'parameter' && !param) throw new Error('扫描参数引用失效，请重新选择。');
       if (
@@ -191,7 +201,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         throw new Error('采样点数与指标数的乘积超出 ' + maxSweepReadings + '。');
       return { ...prepared, error: '' };
     } catch (e) {
-      return { error: message(e), definition: undefined, count: 0 };
+      return { error: message(e), definition: undefined, count: 0, nx: 0, ny: undefined };
     }
   }, [cfg, model, linked, link, param, source, options]);
   // Display-only controls do not change a numerical result.
@@ -214,12 +224,21 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         if (active.current?.taskId === p.taskId) setPhase('扫描中 ' + p.completed + ' / ' + p.total);
       });
       active.current = task;
+      if (second) {
+        const metric = model!.results.find(m => m.id === cfg.observations[0].metricId)!;
+        setGridRun({ task, project, key: query, xLabel: axisLabel, yLabel: yLabel!, metric: metric.name, unit: metric.unit });
+      }
       setBusy(true);
       setPhase('扫描中 0 / ' + task.total);
       setError('');
       void task.done.then(() => {
         if (active.current !== task || context.current.query !== query || context.current.project !== project) return;
         setBusy(false);
+        if (second) {
+          setPhase(task.status === 'complete' ? '新计算 · ' + task.total + ' 格点' :
+            task.failure ?? (task.status === 'cancelled' ? '已取消 · 未完成' : '结果已过期'));
+          return;
+        }
         if (task.status === 'complete') {
           const { comparisons: _comparisons, ...controls } = f;
           const capture = {
@@ -263,6 +282,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     active.current?.cancel();
     active.current = undefined;
     setLongReplay(false);
+    setGridRun(undefined);
     setLast(undefined);
     setRetained([]);
     setError('');
@@ -317,6 +337,50 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
       restore.current = true;
       setError('');
     } else setError(change.message);
+  }
+  function axisSelect(letter: 'X' | 'Y', controls: FigureAxisControls, binding?: ParameterBinding) {
+    const param = binding && choices.find(p => bindingKey(p.binding) === bindingKey(binding));
+    const axisValue = controls.axis === 'parameter' && binding ? bindingKey(binding) : controls.axis;
+    return <>
+        <label>
+          {letter} 轴
+          <select
+            value={axisValue}
+            onChange={(e) => {
+              const v = e.target.value,
+                p = choices.find((p) => bindingKey(p.binding) === v);
+              const axis = p ? 'parameter' : (v as FigureSettings['axis']);
+              if (letter === 'Y') setting({ second: { ...f.second!, axis, binding: p?.binding } });
+              else edit({ ...cfg, scanParameters: p && [p.binding], figure: { ...f, axis } });
+            }}>
+            {controls.axis === 'parameter' && !param && (
+              <option value={axisValue}>
+                引用失效 · {binding?.instancePath.join('/')} / {binding?.parameterId}
+              </option>
+            )}
+            <optgroup label="分析激励">
+              {Object.entries(sweepExcitations).map(([id, x]) => (
+                <option key={id} value={id}>
+                  {x.name} ({x.unit})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="器件或模块参数">
+              {choices.map((p) => (
+                <option key={bindingKey(p.binding)} value={bindingKey(p.binding)}>
+                  {labelParameter(p.binding)} · {p.parameter.name} (
+                  {p.parameter.kind === 'numeric' ? p.parameter.unit : ''})
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </label>
+        {param?.mapped && (
+          <p>
+            生效来源 · {labelParameter(param.origin)} / {param.origin.parameterId}
+          </p>
+        )}
+    </>;
   }
   const observedLinkEnd = linked ? link?.to : undefined;
   const stale = !!last && (last.project !== project || last.key !== query || busy || last.run.task.status === 'stale');
@@ -459,56 +523,29 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
             />
           </div>
         )}
-        <label>
-          X 轴
-          <select
-            value={axisValue}
-            onChange={(e) => {
-              const v = e.target.value,
-                p = choices.find((p) => bindingKey(p.binding) === v);
-              edit({
-                ...cfg,
-                scanParameters: p ? [p.binding] : undefined,
-                figure: { ...f, axis: p ? 'parameter' : (v as FigureSettings['axis']) },
-              });
-            }}>
-            {f.axis === 'parameter' && !param && (
-              <option value={axisValue}>
-                引用失效 · {binding?.instancePath.join('/')} / {binding?.parameterId}
-              </option>
-            )}
-            <optgroup label="分析激励">
-              {Object.entries(sweepExcitations).map(([id, x]) => (
-                <option key={id} value={id}>
-                  {x.name} ({x.unit})
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="器件或模块参数">
-              {choices.map((p) => (
-                <option key={bindingKey(p.binding)} value={bindingKey(p.binding)}>
-                  {labelParameter(p.binding)} · {p.parameter.name} (
-                  {p.parameter.kind === 'numeric' ? p.parameter.unit : ''})
-                </option>
-              ))}
-            </optgroup>
+        <label>扫描维度
+          <select value={f.second ? 'two' : 'one'} onChange={e => {
+            if (e.target.value === 'one') setting({ second: undefined });
+            else edit({ ...cfg, observations: cfg.observations.slice(0, 1), figure: { ...f, second: {
+              axis: f.axis === 'inputPowerDbm' ? 'frequencyGHz' : 'inputPowerDbm', grid: 'linear-count',
+              start: '0', stop: '12', spacing: '13', list: '1, 2, 10', scale: 'linear', colorScale: 'linear',
+            } } });
+          }}>
+            <option value="one">一维曲线</option><option value="two">二维热力图</option>
           </select>
         </label>
-        {param?.mapped && (
-          <p>
-            生效来源 · {labelParameter(param.origin)} / {param.origin.parameterId}
-          </p>
-        )}
+        {axisSelect('X', f, binding)}
+        {f.second && axisSelect('Y', f.second, f.second.binding)}
       </div>
       <fieldset className="figure-legend">
-        <legend>Y 指标</legend>
+        <legend>{second ? '结果指标' : 'Y 指标'}</legend>
         {model?.results.map((m) => (
           <label key={m.id}>
             <input
-              type="checkbox"
+              type={second ? 'radio' : 'checkbox'}
               checked={metricIds.includes(m.id)}
               onChange={(e) =>
-                setMetrics(e.target.checked ? [...metricIds, m.id] : metricIds.filter((id) => id !== m.id), endpoint)
+                setMetrics(second ? [m.id] : e.target.checked ? [...metricIds, m.id] : metricIds.filter((id) => id !== m.id), endpoint)
               }
             />
             {m.name} ({m.unit})
@@ -526,64 +563,20 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           {target && <button onClick={() => locate(target)}>在框图定位端口</button>}
         </div>;
       })}
-      <div className="figure-fields">
-        <label>
-          采样方式
-          <select
-            value={f.grid}
-            onChange={(e) => {
-              const grid = e.target.value as FigureSettings['grid'];
-              setting({
-                grid,
-                scale: grid.startsWith('log') ? 'log' : f.scale,
-                spacing: grid === 'log-ratio' ? '2' : grid === 'linear-step' ? '1' : f.spacing,
-              });
-            }}>
-            <option value="linear-count">线性 · 点数</option>
-            <option value="linear-step">线性 · 步进</option>
-            <option value="log-count">对数 · 点数</option>
-            <option value="log-ratio">对数 · 倍率</option>
-            <option value="list">显式列表</option>
-          </select>
-        </label>
-        {f.grid === 'list' ? (
-          <label>
-            X 列表 ({xUnit})<input value={f.list} onChange={(e) => setting({ list: e.target.value })} />
-          </label>
-        ) : (
-          <>
-            <label>
-              起点 ({xUnit})<input value={f.start} onChange={(e) => setting({ start: e.target.value })} />
-            </label>
-            <label>
-              终点 ({xUnit})<input value={f.stop} onChange={(e) => setting({ stop: e.target.value })} />
-            </label>
-            <label>
-              {f.grid.endsWith('count') ? '点数' : f.grid === 'log-ratio' ? '倍率' : '步进 (' + xUnit + ')'}
-              <input value={f.spacing} onChange={(e) => setting({ spacing: e.target.value })} />
-            </label>
-          </>
-        )}
-        <label>
-          横轴坐标
-          <select value={f.scale} onChange={(e) => setting({ scale: e.target.value as FigureSettings['scale'] })}>
-            <option value="linear">线性坐标</option>
-            <option value="log">对数坐标</option>
-          </select>
-        </label>
-      </div>
+      <AxisSampling f={f} letter="X" xUnit={xUnit} setting={setting} />
+      {f.second && <AxisSampling f={f.second} letter="Y" xUnit={yUnit} setting={changes => setting({ second: { ...f.second!, ...changes } })} />}
       <div className="figure-tools">
         <label>
           <input type="checkbox" checked={f.auto} onChange={(e) => setting({ auto: e.target.checked })} />
           自动更新（≤ {shortLimit} 点）
         </label>
-        <button className="primary" disabled={!calculation.definition || busy} onClick={start}>
+        <button className="primary" disabled={!calculation.definition || (busy && !second)} onClick={start}>
           运行扫描
         </button>
         <button disabled={!busy} onClick={() => active.current?.cancel()}>
           取消扫描
         </button>
-        <button
+        {!second && <button
           disabled={!last || stale || retained.includes(last.run)}
           onClick={() => {
             if (last) {
@@ -592,7 +585,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
             }
           }}>
           保留本次曲线作对比
-        </button>
+        </button>}
         {comparisonStatus === '长扫描对比待重算' && <button onClick={() => setLongReplay(true)}>重算已保留对比</button>}
         {comparisonStatus.startsWith('正在按快照') && (
           <button
@@ -617,16 +610,23 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         {calculation.error ||
           error ||
           [
-            calculation.count + ' 个采样点',
+            calculation.ny ? calculation.nx + ' × ' + calculation.ny + ' = ' + calculation.count + ' 格点（上限 ' + maxGridPoints + '）' : calculation.count + ' 个采样点',
             long ? '长扫描，手动运行' : '',
             phase,
             comparisonStatus,
-            stale ? '上次结果已过期' : '',
+            !second && stale ? '上次结果已过期' : '',
           ]
             .filter(Boolean)
             .join(' · ')}
       </p>
-      <FigurePlot
+      {second ? <>
+        <label>热力图色阶<select value={second.colorScale} onChange={e => setting({second: {...second, colorScale: e.target.value as 'linear' | 'log'}})}>
+          <option value="linear">线性（含正负值）</option><option value="log">对数（正值）</option>
+        </select></label>
+        {gridRun && <GridFigure key={gridRun.task.taskId} run={gridRun} title={cfg.name} colorScale={second.colorScale}
+          xScale={f.scale} yScale={second.scale}
+          stale={gridRun.project !== project || gridRun.key !== query || gridRun.task.status === 'stale'} />}
+      </> : <FigurePlot
         current={last?.run}
         retained={retained}
         title={cfg.name}
@@ -634,7 +634,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         scale={f.scale}
         hidden={f.hiddenMetrics}
         setHidden={(hiddenMetrics) => setting({ hiddenMetrics })}
-      />
+      />}
     </section>
   );
 }
