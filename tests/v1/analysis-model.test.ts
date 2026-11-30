@@ -186,3 +186,45 @@ test('local detector returns genuine zeros, missing responsivity and typed inter
   assert.deepEqual(dark.results.map(r => r.result.status), ['log-zero', 'log-zero', 'ok', 'ok']);
   assert.deepEqual(JSON.parse(JSON.stringify(dark)), dark);
 });
+
+test('optical-port identifies an incompatible observation, a stale ID and an out-of-band source separately', () => {
+  const project = example();
+  const source = { instancePath: ['TX_A', 'laser'], portId: 'OUT' };
+  function measure(endpoint: EndpointRef, channelId: 'DWDM_CH28' | 'DWDM_CH29' = 'DWDM_CH28') {
+    const point = run(project, {
+      modelId: 'optical-port', observations: [{ metricId: 'optical-power', target: { kind: 'port', endpoint } }],
+      excitation: { opticalSources: [{ endpoint: source, channelId }] },
+    });
+    return point.results[0].result;
+  }
+  assert.equal(measure({ ...pd, portId: 'RF_OUT' }).status, 'unsupported');
+  assert.equal(measure({ ...pd, portId: 'MISSING' }).status, 'missing');
+  const allowed = measure(source);
+  assert.equal(allowed.status, 'ok');
+  assert.equal(allowed.value, 8.0102999566);
+  assert.equal(measure(source, 'DWDM_CH29').status, 'outside-domain');
+});
+
+test('a channel mismatch on a connected route differs from disconnection or a valid wavelength conversion', () => {
+  const original = hierarchyProject();
+  const config = { ...direct, excitation: { opticalSources: [{ endpoint: laser, channelId: 'DWDM_CH28' as const }] } };
+  const project: Project = { ...original, componentDefinitions: original.componentDefinitions.map(d => ({ ...d,
+    ports: d.ports.map(p => p.type !== 'OPTICAL' ? p : { ...p, channelIds: d.id === 'laser' ? ['DWDM_CH28', 'DWDM_CH30'] : ['DWDM_CH30'] }) })) };
+  const measure = (p: Project) => solveAnalysisPoint(p, config).results[0].result.status;
+  assert.equal(measure(project), 'outside-domain');
+  const clearRoute: Project = { ...project, namedLinks: [], moduleDefinitions: project.moduleDefinitions.map(m =>
+    m.id === 'box' ? { ...m, connections: [] } : m) };
+  assert.equal(measure(clearRoute), 'missing');
+  const converted: Project = { ...clearRoute, componentDefinitions: [...project.componentDefinitions, {
+    id: 'shift', name: '转换', kind: 'component', ports: [
+      { id: 'in', type: 'OPTICAL', direction: 'in', channelIds: ['DWDM_CH28'] },
+      { id: 'out', type: 'OPTICAL', direction: 'out', channelIds: ['DWDM_CH30'] }],
+    transfers: [{ kind: 'wavelengthConversion', fromPortId: 'in', toPortId: 'out', fromChannelId: 'DWDM_CH28',
+      toChannelId: 'DWDM_CH30', gainDb: fixed(0) }],
+  }], moduleDefinitions: clearRoute.moduleDefinitions.map(m => m.id !== 'box' ? m : { ...m,
+    instances: [...m.instances, { id: 'shift', name: '转换', definitionId: 'shift' }], connections: [
+      { id: 'first', from: { instanceId: 'laser', portId: 'out' }, to: { instanceId: 'shift', portId: 'in' } },
+      { id: 'last', from: { instanceId: 'shift', portId: 'out' }, to: { instanceId: 'pd', portId: 'in' } },
+    ] }) };
+  assert.equal(measure(converted), 'ok');
+});

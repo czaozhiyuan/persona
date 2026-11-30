@@ -13,7 +13,7 @@ import type { SimulationFailureStatus, SimulationReference, SimulationResult, Si
 
 export type ResultMetadata = {
   id: string; name: string; unit: SimulationUnit; shape: 'scalar' | 'curve' | 'spectrum';
-  domain: string; reference: SimulationReference; diagnostics: readonly SimulationFailureStatus[];
+  domain: string; portType: PortType; reference: SimulationReference; diagnostics: readonly SimulationFailureStatus[];
 };
 type Evaluation = BudgetMetric | { failure: SimulationFailureStatus; reason: string };
 export type AnalysisSettings = { frequencyGHz?: number };
@@ -27,18 +27,18 @@ export type AnalysisModel = {
 };
 
 const statuses = ['missing', 'unsupported', 'outside-domain', 'numerical-failure'] as const;
-const metric = (id: string, name: string, unit: SimulationUnit, domain: string, reference: SimulationReference): ResultMetadata =>
-  ({ id, name, unit, domain, reference, shape: 'scalar', diagnostics: statuses });
-const gain = metric('gain', 'Gain', 'dB', 'RF 小信号', { plane: '加载输入至输出', impedanceOhm: 50, powerBasis: 'per-tone' });
-const rfPower = metric('rf-output-power', 'RF 输出功率', 'dBm', 'RF 单音', { plane: '加载输出', impedanceOhm: 50, powerBasis: 'per-tone' });
-const opticalPower = metric('optical-power', '光功率', 'dBm', '标准光通道', { plane: '光端口' });
-const current = metric('pd-current', 'PD 平均电流', 'A', '光电探测', { plane: '探测器光输入' });
+const metric = (id: string, name: string, unit: SimulationUnit, domain: string, portType: PortType, reference: SimulationReference): ResultMetadata =>
+  ({ id, name, unit, domain, portType, reference, shape: 'scalar', diagnostics: statuses });
+const gain = metric('gain', 'Gain', 'dB', 'RF 小信号', 'RF', { plane: '加载输入至输出', impedanceOhm: 50, powerBasis: 'per-tone' });
+const rfPower = metric('rf-output-power', 'RF 输出功率', 'dBm', 'RF 单音', 'RF', { plane: '加载输出', impedanceOhm: 50, powerBasis: 'per-tone' });
+const opticalPower = metric('optical-power', '光功率', 'dBm', '标准光通道', 'OPTICAL', { plane: '光端口' });
+const current = metric('pd-current', 'PD 平均电流', 'A', '光电探测', 'OPTICAL', { plane: '探测器光输入' });
 const absent = (reason: string): Evaluation => ({ failure: 'missing', reason });
 const unsupported = (reason: string): Evaluation => ({ failure: 'unsupported', reason });
 const same = (a: EndpointRef, b: EndpointRef) => a.portId === b.portId && JSON.stringify(a.instancePath) === JSON.stringify(b.instancePath);
 
 function opticalReading(budget: OpticalBudget, metricId: string): Evaluation {
-  if (budget.pathIssue) return { failure: budget.pathIssue.status === 'feedback_loop' ? 'unsupported' : 'missing', reason: budget.pathIssue.reason };
+  if (budget.pathIssue) return { failure: budget.pathIssue.failure ?? (budget.pathIssue.status === 'feedback_loop' ? 'unsupported' : 'missing'), reason: budget.pathIssue.reason };
   return metricId === opticalPower.id ? budget.powerDbm : budget.averageCurrent ?? unsupported('此端口没有光电探测模型。');
 }
 
@@ -113,6 +113,8 @@ function excitationProblem(hierarchy: ReturnType<typeof resolveHierarchy>, excit
     if (port.type !== 'OPTICAL' || !supportsDirection(port.direction, definition?.kind === 'module' ? 'in' : 'out'))
       return unsupported('光源需要器件的光输出或模块的光输入端口：' + JSON.stringify(endpoint));
     if (channelId !== undefined && !resolveOpticalChannel(channelId)) return { failure: 'outside-domain', reason: '光源使用未知通道：' + channelId };
+    if (channelId !== undefined && port.channelIds && !port.channelIds.includes(channelId))
+      return { failure: 'outside-domain', reason: `通道 ${channelId} 超出光源端口声明范围：${JSON.stringify(endpoint)}` };
     if (powerDbm !== undefined && !Number.isFinite(powerDbm)) return { failure: 'numerical-failure', reason: '光源激励功率不是有限数值。' };
   }
 }
@@ -150,9 +152,11 @@ export function solveAnalysisPoint(project: Project, config: AnalysisConfigurati
     }
     const meta = { unit: metadata.unit, reference: { ...metadata.reference, plane: metadata.reference.plane + ' ' + location },
       method: model.id + '/' + model.version + '/' + metricId };
-    const e = target.endpoint;
-    const lost = e && !hierarchy.resolveInstance(e.instancePath)?.definition.ports.some(p => p.id === e.portId);
-    const reading = invalid ?? (lost ? absent('观测端口已不存在。') : evaluate(metricId, target));
+    const endpoint = target.endpoint;
+    const port = endpoint && hierarchy.resolveInstance(endpoint.instancePath)?.definition.ports.find(p => p.id === endpoint.portId);
+    const reading = invalid ?? (endpoint && !port ? absent('观测端口已不存在。')
+      : port && port.type !== metadata.portType ? unsupported(`指标「${metadata.name}」需要 ${metadata.portType} 端口，当前是 ${port.type}。`)
+      : evaluate(metricId, target));
     let result: SimulationResult;
     if (!('availability' in reading)) result = simulationFailure(meta, reading.failure, reading.reason);
     else if (reading.availability === 'unavailable') result = simulationFailure(meta, reading.failure ?? 'missing', reading.reason);

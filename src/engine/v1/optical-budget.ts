@@ -44,6 +44,7 @@ type PathIssue = {
   status: Exclude<SearchResult['status'], 'resolved'> | 'invalid_reference' | 'missing_supply';
   endpoint: EndpointRef;
   reason: string;
+  failure?: 'outside-domain';
 };
 
 export type OpticalBudget = {
@@ -90,8 +91,8 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
     return defaultOrigins ??= createOpticalOrigins(graph);
   }
 
-  function search(start: SignalPort, target: SignalPort, carrier: Carrier) {
-    return searchSignalPath({ starts: [start], startFlow: opticalSourceFlow, target, adjacent: outgoing, carrier, portType: 'OPTICAL' });
+  function search(start: SignalPort, target: SignalPort, carrier: Carrier, ignoreChannels = false) {
+    return searchSignalPath({ starts: [start], startFlow: opticalSourceFlow, target, adjacent: outgoing, carrier, portType: 'OPTICAL', ignoreChannels });
   }
 
   function stage(port: SignalPort, channelId: OpticalChannelId | undefined, powerDbm: BudgetMetric<'dBm'>,
@@ -106,7 +107,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
   function finish(stages: OpticalStage[], gainDb: BudgetMetric<'dB'>, pathIssue?: PathIssue, receiverEdge?: SignalEdge): OpticalBudget {
     const clash = stages.find(s => s.incoming?.gainDb.availability === 'unavailable' && s.incoming.gainDb.reason === cochannelConflict);
     if (!pathIssue && clash) pathIssue = { status: 'ambiguous', endpoint: clash.endpoint, reason: cochannelConflict };
-    const powerDbm = pathIssue ? unavailable('dBm', pathIssue.reason) : stages.at(-1)!.powerDbm;
+    const powerDbm = pathIssue ? unavailable('dBm', pathIssue.reason, pathIssue.failure) : stages.at(-1)!.powerDbm;
     const status = powerDbm.availability === 'available' && gainDb.availability === 'available' ? 'valid'
       : gainDb.availability === 'available' || stages.some(item => item.powerDbm.availability === 'available'
         || item.incoming?.gainDb.availability === 'available'
@@ -303,8 +304,20 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
       const problem = sourceIssue(source, port);
       if (!port || problem) return fail('invalid_reference', source.endpoint, problem ?? '光源端口不存在。');
       const path = search(port, target, source.channelId ? [source.channelId] : undefined);
-      if (path.status !== 'resolved') return pathFailure(path, target,
-        !source.channelId || !port.definition.channelIds || port.definition.channelIds.includes(source.channelId) ? start(port, source) : []);
+      if (path.status !== 'resolved') {
+        const supported = !source.channelId || !port.definition.channelIds || port.definition.channelIds.includes(source.channelId);
+        const stages = supported ? start(port, source) : [];
+        if (path.status === 'unreachable' && source.channelId && supported) {
+          // A converter can deliver a different channel at the observation port.
+          const connected = search(port, target, undefined, true).status;
+          if (connected === 'resolved' || connected === 'ambiguous') {
+            const reason = `光路已连接，但不支持从 ${source.channelId} 到达该观测端口。`;
+            return finish(stages, unavailable('dB', reason, 'outside-domain'),
+              { status: 'unreachable', endpoint: target.ref, reason, failure: 'outside-domain' });
+          }
+        }
+        return pathFailure(path, target, stages);
+      }
       return calculateOpticalPath(path.path, selectOpticalSource(path.path.steps[0], [source])!, undefined, [source]);
     }
 
