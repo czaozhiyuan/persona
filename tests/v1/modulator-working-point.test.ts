@@ -137,6 +137,46 @@ test('shared DML output uses the selected RF edge and rejects ambiguous optical-
   }
 });
 
+test('optical-only readings distinguish unmatched DML channels from ordinary emitters and explicit port injections', () => {
+  const base = example();
+  for (const multiple of [false, true]) {
+    const project: Project = { ...base, componentDefinitions: base.componentDefinitions.map(d => {
+      if (d.id !== 'library-dml') return d;
+      const route = d.transfers![0]; assert.equal(route.kind, 'dml');
+      const first = { ...route, channelIds: ['DWDM_CH28'] as const };
+      const second = { ...route, channelIds: ['DWDM_CH30'] as const, fromPortId: 'RF_IN2', biasCurrent: f(.069) };
+      return { ...d, ports: multiple ? [...d.ports, {id:'RF_IN2',type:'RF',direction:'in'}] : d.ports,
+        transfers: multiple ? [second,first] : [first] };
+    }) };
+    const run = (channelId: 'DWDM_CH28' | 'DWDM_CH29' | 'DWDM_CH30', powerDbm?: number, emitter = 'dml') => {
+      const endpoint = {instancePath:[emitter],portId:'OPT_OUT'};
+      const target = emitter === 'dml' ? {instancePath:['pd2'],portId:'OPT_IN'} : endpoint;
+      return solveAnalysisPoint(parseProjectJson(serializeProjectJson(project)), {
+        id:'port',name:'局部',modelId:'optical-port',modelVersion:'1',excitation:{opticalSources:[{endpoint,channelId,powerDbm}]},
+        observations:(emitter === 'dml' ? ['optical-power','pd-current'] : ['optical-power']).map(metricId => ({
+          metricId,target:{kind:'port',endpoint:target}
+        }))
+      });
+    };
+    for (const channel of ['DWDM_CH28', 'DWDM_CH29', 'DWDM_CH30'] as const) {
+      const reading = run(channel);
+      if (channel === 'DWDM_CH29' || (channel === 'DWDM_CH30' && !multiple)) {
+        assert.deepEqual(reading.results.map(r => r.result.status), ['outside-domain', 'outside-domain']);
+        assert.ok(reading.diagnostics.every(d => d.reason.includes(channel) && d.reason.includes('DML')));
+      } else {
+        const [power, dc] = reading.results.map(r => r.result);
+        assert.equal(power.status,'ok'); assert.equal(dc.status,'ok');
+        const watts = channel === 'DWDM_CH28' ? .00345 : .00885;
+        near(10 ** ((power.value - 30) / 10), watts); near(dc.value, .8 * watts);
+      }
+    }
+    const injected = run('DWDM_CH29', 0).results[0].result;
+    assert.equal(injected.status,'ok'); near(injected.value,0);
+    const ordinary = run('DWDM_CH29', undefined, 'laser').results[0].result;
+    assert.equal(ordinary.status,'ok'); near(ordinary.value,17);
+  }
+});
+
 test('selectors expose units, controllable parameters and independent metrics after JSON reopening', () => {
   const p = example(), model = analysisModels.find(m => m.id === 'link-budget')!;
   const units = model.parameters(p).filter(item => item.binding.instancePath[0] === 'dml' && item.parameter.kind === 'numeric')

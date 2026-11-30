@@ -261,8 +261,11 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
     const query = { channelId: source.channelId };
     let route = selected;
     if (!route && instance?.definition.kind === 'component') {
-      const candidates = instance.definition.transfers?.filter((t): t is Dml => t.kind === 'dml' && t.toPortId === port.ref.portId
-        && (!source.channelId || !t.channelIds || t.channelIds.includes(source.channelId))) ?? [];
+      const routes = instance.definition.transfers?.filter((t): t is Dml => t.kind === 'dml' && t.toPortId === port.ref.portId) ?? [];
+      const candidates = routes.filter(t => !source.channelId || !t.channelIds || t.channelIds.includes(source.channelId));
+      if (routes.length && !candidates.length && source.powerDbm === undefined) {
+        return unavailable('dBm', `此光输出的 DML 转换不支持通道 ${source.channelId}。`, 'outside-domain');
+      }
       if (candidates.length > 1) return unavailable('dBm', '多个 DML 转换共用此光输出，请从所需 RF 输入建立命名链路。', 'missing');
       [route] = candidates;
     }
