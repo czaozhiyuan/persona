@@ -158,3 +158,35 @@ test('cancellation, failure, supersession and project edits preserve input snaps
   assert.equal(serializeProjectJson(store.getSnapshot().project), json);
   runner.dispose();
 });
+
+test('multiplicative grids keep exact endpoints in either direction and stop before off-grid bounds', () => {
+  const grid = (start: number, stop: number, ratio: number) => sweepValues({ mode: 'log', start, stop, ratio });
+  assert.deepEqual(grid(52, 65, 1.25), [52, 65]);
+  assert.deepEqual(grid(5986, 2993, 0.5), [5986, 2993]);
+  assert.deepEqual(grid(52, 64, 1.25), [52]);
+  assert.deepEqual(grid(5986, 2994, 0.5), [5986]);
+  assert.deepEqual(grid(52, 82, 1.25), [52, 65, 81.25]);
+  assert.throws(() => grid(1, 2, 1.00001), /点数/);
+  const extreme = grid(2 ** -1000, 2 ** 1000, 2 ** 500);
+  assert.deepEqual(extreme, [2 ** -1000, 2 ** -500, 1, 2 ** 500, 2 ** 1000]);
+});
+
+test('an invalid optical excitation axis rejects before superseding a valid task', async () => {
+  const runner = createAnalysisSweepRunner(createProjectStore(example()));
+  const active = runner.start({ analysis, axis: frequency, sampling: list(1, 2) });
+  const sourceScan = (endpoint: typeof laser, channelId: 'DWDM_CH28' | 'DWDM_CH29') => runner.start({
+    analysis: { ...analysis, modelId: 'optical-port', observations: [{ metricId: 'optical-power', target: { kind: 'port', endpoint: laser } }],
+      excitation: { opticalSources: [{ endpoint, channelId }] } },
+    axis: { kind: 'excitation', id: 'opticalPowerDbm', endpoint, channelId }, sampling: list(1, 2),
+  });
+  assert.throws(() => sourceScan({ ...laser, portId: 'REMOVED' }, 'DWDM_CH28'), /光源引用失效/);
+  assert.throws(() => sourceScan(pd, 'DWDM_CH28'), /光输出/);
+  assert.throws(() => sourceScan(laser, 'DWDM_CH29'), /通道.*超出/);
+  assert.equal(runner.current, active); assert.equal(active.status, 'running');
+  await active.done;
+  assert.equal(active.status, 'complete');
+  const valid = sourceScan(laser, 'DWDM_CH28');
+  await valid.done;
+  assert.deepEqual(valid.points.map(p => p.results[0].result.status), ['ok', 'ok']);
+  runner.dispose();
+});

@@ -41,10 +41,27 @@ export function sweepValues(sampling: SweepSampling): number[] {
       const x = Number.isFinite(span) ? a + span * t : a * (1 - t) + b * t;
       return mode === 'log' ? Math.exp(x) : x;
     });
+  } else if (sampling.mode === 'log') {
+    const { ratio } = sampling;
+    if (!Number.isFinite(ratio) || ratio <= 0 || ratio === 1 || (start !== stop && (ratio > 1) !== (stop > start)))
+      throw new Error('对数步进倍率须为正且不等于 1，并与扫描方向一致。');
+    values = [start];
+    while (values[values.length - 1] !== stop) {
+      const previous = values[values.length - 1];
+      const factor = ratio ** values.length;
+      // Beyond the normal range of the factor, the scaled sample can still be representable.
+      const next = Number.isFinite(factor) && factor >= 2 ** -1022 ? start * factor : previous * ratio;
+      const tolerance = Math.min(2 * Number.EPSILON * stop, Math.abs(next - previous) / 2);
+      const x = Math.abs(next - stop) <= tolerance ? stop : next;
+      if (ratio > 1 ? x > stop : x < stop) break;
+      if (x === previous) throw new Error('扫描倍率超出数值精度。');
+      checkCount(values.length + 1);
+      values.push(x);
+    }
   } else {
-    const step = sampling.mode === 'log' ? Math.log(sampling.ratio) : sampling.step;
+    const step = sampling.step;
     if (!Number.isFinite(step) || step === 0 || (start !== stop && Math.sign(step) !== Math.sign(stop - start)))
-      throw new Error(mode === 'log' ? '对数步进倍率须为正且不等于 1，并与扫描方向一致。' : '扫描步进须为非零有限数，且与扫描方向一致。');
+      throw new Error('扫描步进须为非零有限数，且与扫描方向一致。');
     const span = b - a;
     const intervals = Number.isFinite(span) ? span / step : b / step - a / step;
     const nearest = Math.round(intervals);
@@ -55,8 +72,7 @@ export function sweepValues(sampling: SweepSampling): number[] {
       if (i === 0) return start;
       if (endsOnGrid && i === count - 1) return stop;
       const offset = i * step;
-      const x = Number.isFinite(offset) ? a + offset : (a / step + i) * step;
-      return mode === 'log' ? Math.exp(x) : x;
+      return Number.isFinite(offset) ? a + offset : (a / step + i) * step;
     });
   }
   if (values.some((x, i) => !Number.isFinite(x) || (i > 0 && (stop > start ? x <= values[i - 1] : x >= values[i - 1]))))

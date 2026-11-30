@@ -3,7 +3,7 @@ import { freezeData } from '../../model/v1/freeze-data';
 import type { OpticalSource } from '../../model/v1/topology';
 import type { EndpointRef, Project } from '../../model/v1/types';
 import type { ProjectStore } from '../../state/v1/project-store';
-import { analysisModels, observationMetadata, solveAnalysisPoint } from './analysis-model';
+import { analysisModels, observationMetadata, opticalSourceProblem, solveAnalysisPoint } from './analysis-model';
 import { analysisInputs } from './analysis-parameters';
 import { resolveHierarchy } from './hierarchy';
 import { simulationFailure } from './simulation-physics';
@@ -73,6 +73,8 @@ function prepareSweep(project: Project, { analysis, axis }: SweepDefinition) {
           && s.channelId === axis.channelId ? [i] : []);
       if (matches.length !== 1) throw new Error('光功率扫描需要按端口和通道唯一定位已配置的光源。');
       opticalIndex = matches[0];
+      const problem = opticalSourceProblem(resolveHierarchy(project), axis);
+      if (problem) throw new Error(problem.reason);
     }
   }
   const scanParameters = analysis.scanParameters?.map(b => axis.kind === 'parameter' && sameBinding(b, axis.binding) ? effective! : b);

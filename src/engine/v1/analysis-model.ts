@@ -1,3 +1,4 @@
+import type { OpticalSource } from '../../model/v1/topology';
 import type { AnalysisConfiguration, AnalysisExcitation, AnalysisObservation, ObservationTarget, ParameterBinding, PointOverride } from '../../model/v1/analysis';
 import { resolveOpticalChannel } from '../../model/v1/channels';
 import type { EndpointRef, PortType, Project } from '../../model/v1/types';
@@ -15,7 +16,8 @@ export type ResultMetadata = {
   id: string; name: string; unit: SimulationUnit; shape: 'scalar' | 'curve' | 'spectrum';
   domain: string; portType: PortType; reference: SimulationReference; diagnostics: readonly SimulationFailureStatus[];
 };
-type Evaluation = BudgetMetric | { failure: SimulationFailureStatus; reason: string };
+type InputProblem = { failure: SimulationFailureStatus; reason: string };
+type Evaluation = BudgetMetric | InputProblem;
 export type AnalysisSettings = { frequencyGHz?: number };
 export type AnalysisModel = {
   id: string; version: string; capabilities: readonly string[];
@@ -33,8 +35,8 @@ const gain = metric('gain', 'Gain', 'dB', 'RF 小信号', 'RF', { plane: '加载
 const rfPower = metric('rf-output-power', 'RF 输出功率', 'dBm', 'RF 单音', 'RF', { plane: '加载输出', impedanceOhm: 50, powerBasis: 'per-tone' });
 const opticalPower = metric('optical-power', '光功率', 'dBm', '标准光通道', 'OPTICAL', { plane: '光端口' });
 const current = metric('pd-current', 'PD 平均电流', 'A', '光电探测', 'OPTICAL', { plane: '探测器光输入' });
-const absent = (reason: string): Evaluation => ({ failure: 'missing', reason });
-const unsupported = (reason: string): Evaluation => ({ failure: 'unsupported', reason });
+const absent = (reason: string): InputProblem => ({ failure: 'missing', reason });
+const unsupported = (reason: string): InputProblem => ({ failure: 'unsupported', reason });
 const same = (a: EndpointRef, b: EndpointRef) => a.portId === b.portId && JSON.stringify(a.instancePath) === JSON.stringify(b.instancePath);
 
 function opticalReading(budget: OpticalBudget, metricId: string): Evaluation {
@@ -104,17 +106,23 @@ export const analysisModels: readonly AnalysisModel[] = [{
   },
 }];
 
+export function opticalSourceProblem(hierarchy: ReturnType<typeof resolveHierarchy>, { endpoint, channelId }: OpticalSource): InputProblem | undefined {
+  const definition = hierarchy.resolveInstance(endpoint.instancePath)?.definition;
+  const port = definition?.ports.find(p => p.id === endpoint.portId);
+  if (!port) return absent('光源引用失效：' + JSON.stringify(endpoint));
+  if (port.type !== 'OPTICAL' || !supportsDirection(port.direction, definition?.kind === 'module' ? 'in' : 'out'))
+    return unsupported('光源需要器件的光输出或模块的光输入端口：' + JSON.stringify(endpoint));
+  if (channelId !== undefined && !resolveOpticalChannel(channelId)) return { failure: 'outside-domain', reason: '光源使用未知通道：' + channelId };
+  if (channelId !== undefined && port.channelIds && !port.channelIds.includes(channelId))
+    return { failure: 'outside-domain', reason: `通道 ${channelId} 超出光源端口声明范围：${JSON.stringify(endpoint)}` };
+}
+
 function excitationProblem(hierarchy: ReturnType<typeof resolveHierarchy>, excitation: AnalysisExcitation): Evaluation | undefined {
   if (excitation.inputPowerDbm !== undefined && !Number.isFinite(excitation.inputPowerDbm)) return { failure: 'numerical-failure', reason: '射频激励功率不是有限数值。' };
-  for (const { endpoint, powerDbm, channelId } of excitation.opticalSources ?? []) {
-    const definition = hierarchy.resolveInstance(endpoint.instancePath)?.definition;
-    const port = definition?.ports.find(p => p.id === endpoint.portId);
-    if (!port) return absent('光源引用失效：' + JSON.stringify(endpoint));
-    if (port.type !== 'OPTICAL' || !supportsDirection(port.direction, definition?.kind === 'module' ? 'in' : 'out'))
-      return unsupported('光源需要器件的光输出或模块的光输入端口：' + JSON.stringify(endpoint));
-    if (channelId !== undefined && !resolveOpticalChannel(channelId)) return { failure: 'outside-domain', reason: '光源使用未知通道：' + channelId };
-    if (channelId !== undefined && port.channelIds && !port.channelIds.includes(channelId))
-      return { failure: 'outside-domain', reason: `通道 ${channelId} 超出光源端口声明范围：${JSON.stringify(endpoint)}` };
+  for (const source of excitation.opticalSources ?? []) {
+    const { powerDbm } = source;
+    const problem = opticalSourceProblem(hierarchy, source);
+    if (problem) return problem;
     if (powerDbm !== undefined && !Number.isFinite(powerDbm)) return { failure: 'numerical-failure', reason: '光源激励功率不是有限数值。' };
   }
 }
