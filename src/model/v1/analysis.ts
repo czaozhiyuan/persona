@@ -11,12 +11,14 @@ export type ObservationTarget =
 export type AnalysisObservation = { metricId: string; target: ObservationTarget };
 export type AnalysisExcitation = { inputPowerDbm?: number; opticalSources?: readonly OpticalSource[]; noiseBandwidthHz?: number; measurementNoisePsd?: number };
 
-export type FigureControls = {
+export type FigureAxisControls = {
   axis: 'parameter' | 'frequencyGHz' | 'inputPowerDbm' | 'opticalPowerDbm';
   grid: 'linear-count' | 'linear-step' | 'log-count' | 'log-ratio' | 'list';
   start: string; stop: string; spacing: string; list: string;
-  scale: 'linear' | 'log'; auto: boolean; hiddenMetrics: readonly string[];
+  scale: 'linear' | 'log';
 };
+export type FigureControls = FigureAxisControls & { auto: boolean; hiddenMetrics: readonly string[] };
+export type SecondFigureAxis = FigureAxisControls & { binding?: ParameterBinding; colorScale: 'linear' | 'log' };
 
 export type FigureComparison = {
   id: number; time: string; axisLabel: string; names: string[]; revision: number; taskId: number;
@@ -24,7 +26,7 @@ export type FigureComparison = {
   analysis: Omit<AnalysisConfiguration, 'figure'>; controls: FigureControls;
 };
 
-export type FigureSettings = FigureControls & { comparisons?: readonly FigureComparison[] };
+export type FigureSettings = FigureControls & { comparisons?: readonly FigureComparison[]; second?: SecondFigureAxis };
 
 /** Only settings and stable references belong in the project. Computed samples are transient. */
 export type AnalysisConfiguration = {

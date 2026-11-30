@@ -1,10 +1,11 @@
 import type {
   AnalysisConfiguration,
   FigureComparison,
+  FigureAxisControls,
   FigureSettings,
   ParameterBinding,
 } from '../../../model/v1/analysis';
-import type { createAnalysisSweepRunner, SweepAxis, SweepDefinition } from '../../../engine/v1/analysis-sweep';
+import { sweepGrid, type createAnalysisSweepRunner, type SweepAxis, type SweepDefinition } from '../../../engine/v1/analysis-sweep';
 import { sweepValues, type SweepSampling } from '../../../engine/v1/sweep-sampling';
 import { analysisModels, isLocalDistortion, type ResultMetadata } from '../../../engine/v1/analysis-model';
 import type { SimulationResult } from '../../../engine/v1/simulation-physics';
@@ -82,8 +83,7 @@ function numeric(input: string) {
   return Number(input);
 }
 
-export function prepareFigure(config: FigureConfig) {
-  const f = config.figure;
+function dimension(config: FigureConfig, f: FigureAxisControls, binding: ParameterBinding | undefined, label: string) {
   let sampling: SweepSampling;
   if (f.grid === 'list')
     sampling = {
@@ -101,20 +101,28 @@ export function prepareFigure(config: FigureConfig) {
     else sampling = { mode: f.grid === 'linear-count' ? 'linear' : 'log', ...range, count: n };
   }
   const xs = sweepValues(sampling);
-  if (f.scale === 'log' && xs.some((x) => x <= 0)) throw new Error('对数横轴需要全部 X 值大于零。');
+  if (f.scale === 'log' && xs.some((x) => x <= 0)) throw new Error(label === 'X' ? '对数横轴需要全部 X 值大于零。' : '对数纵轴需要全部 Y 值大于零。');
   let axis: SweepAxis;
   if (f.axis === 'parameter') {
-    const binding = config.scanParameters?.[0];
-    if (!binding) throw new Error('请选择 X 轴参数。');
+    if (!binding) throw new Error('请选择 ' + label + ' 轴参数。');
     axis = { kind: 'parameter', binding };
   } else if (f.axis === 'opticalPowerDbm') {
     const source = config.excitation?.opticalSources?.[0];
     if (!source) throw new Error('请选择扫描光源。');
     axis = { kind: 'excitation', id: f.axis, endpoint: source.endpoint, channelId: source.channelId };
   } else axis = { kind: 'excitation', id: f.axis };
-  if (!config.observations.length) throw new Error('请至少选择一个 Y 指标。');
-  const { figure: _figure, ...analysis } = config;
-  return { definition: { analysis, axis, sampling } satisfies SweepDefinition, count: xs.length };
+  return { axis, sampling };
+}
+
+export function prepareFigure(config: FigureConfig) {
+  const { figure, ...analysis } = config;
+  if (!analysis.observations.length) throw new Error('请至少选择一个 Y 指标。');
+  if (figure.second && analysis.observations.length !== 1) throw new Error('二维扫描须选择一个标量指标。');
+  const x = dimension(config, figure, config.scanParameters?.[0], 'X');
+  const y = figure.second && dimension(config, figure.second, figure.second.binding, 'Y');
+  const definition: SweepDefinition = { analysis, ...x, ...(y && { second: y }) };
+  const grid = sweepGrid(definition);
+  return { definition, count: grid.total, nx: grid.xs.length, ny: grid.ys?.length };
 }
 
 export function linkOpticalPort(options: LinkOptions, link?: NamedLink) {
