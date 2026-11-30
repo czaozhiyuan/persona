@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { budgetValue } from '../../src/engine/v1/budget-metric';
+import { dsbResponse } from '../../src/engine/v1/dsb-dispersion';
 import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
 import { parseProjectJson } from '../../src/storage/v1/project-json';
 import { loadedResponse } from '../../src/engine/v1/receiver-response';
@@ -82,6 +83,11 @@ function value(result: SimulationResult, unit: string) {
 function physicalPoint(v: Vector): Record<string, number> {
   const get = (key: string) => scalar(v, key);
   switch (v.id) {
+    case 'physical-dsb-dispersion': {
+      const point = dsbResponse(get('dispersion') * get('length'), get('wavelength'), 0);
+      assert.equal(point.firstNull.availability, 'available');
+      return { firstNull: point.firstNull.value };
+    }
     case 'physical-mzm-parallel':
     case 'physical-mzm-external':
     case 'physical-dml': {

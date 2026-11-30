@@ -38,5 +38,6 @@ export type AnalysisConfiguration = {
   scanParameters?: readonly ParameterBinding[];
   figure?: FigureSettings;
   frequencyGHz?: number;
+  customWavelengthNm?: number;
   excitation?: AnalysisExcitation;
 };

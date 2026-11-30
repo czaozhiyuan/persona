@@ -308,6 +308,7 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
       <QuantityField hidden={!mixed && !usesReceiverField(mode, 'loadedGain')} name="loadedGain" label="有源 RF 预算必填 · 加载转换增益 C(f)（外接 50 Ω）" unit="V/W" kinds={rfKinds} value={transfer.loadedGain} parameters={parameters}
         onCurveApply={draft ? undefined : loadedGain => saveCurve({ ...transfer, loadedGain })} />
     </>}
+    {transfer.kind === 'optical' && transfer.fiber && <p>此器件表示一段光纤。色散分析取本段长度，光路预算使用整段插损。</p>}
     {transfer.kind === 'optical' && !transfer.gainDb &&
       <QuantityField name="insertionLoss" label="光插损" kinds={opticalKinds} value={transfer.insertionLossDb} parameters={parameters} minimum={0} />}
     {((transfer.kind === 'optical' && !transfer.insertionLossDb) || transfer.kind === 'wavelengthConversion') &&
