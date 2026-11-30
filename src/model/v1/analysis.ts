@@ -9,10 +9,19 @@ export type ObservationTarget =
   | { kind: 'port'; endpoint: EndpointRef };
 
 export type AnalysisObservation = { metricId: string; target: ObservationTarget };
+export type PhasePoint = { offsetHz?: number; dbcHz?: number };
+export type PhaseInput = { kind: 'unknown' | 'ideal' | 'thermal' | 'white' | 'measured'; points?: readonly PhasePoint[] };
+export type PhaseSettings = {
+  domain: 'independent' | 'correlated' | 'multiple' | 'conversion' | 'nonlinear';
+  source: PhaseInput;
+  stages: readonly { input: EndpointRef; output: EndpointRef; noise: PhaseInput }[];
+  measuredTotal?: readonly PhasePoint[];
+  opticalWhiteProjection?: boolean;
+};
 export type AnalysisExcitation = { inputPowerDbm?: number; opticalSources?: readonly OpticalSource[]; noiseBandwidthHz?: number; measurementNoisePsd?: number };
 
 export type FigureAxisControls = {
-  axis: 'parameter' | 'frequencyGHz' | 'inputPowerDbm' | 'opticalPowerDbm';
+  axis: 'parameter' | 'frequencyGHz' | 'inputPowerDbm' | 'opticalPowerDbm' | 'offsetHz';
   grid: 'linear-count' | 'linear-step' | 'log-count' | 'log-ratio' | 'list';
   start: string; stop: string; spacing: string; list: string;
   scale: 'linear' | 'log';
@@ -39,5 +48,7 @@ export type AnalysisConfiguration = {
   figure?: FigureSettings;
   frequencyGHz?: number;
   customWavelengthNm?: number;
+  offsetHz?: number;
+  phaseNoise?: PhaseSettings;
   excitation?: AnalysisExcitation;
 };

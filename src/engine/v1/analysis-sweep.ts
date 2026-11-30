@@ -13,13 +13,14 @@ import { simulationFailure } from './simulation-physics';
 import { maxSweepReadings, sweepValues, type SweepSampling } from './sweep-sampling';
 
 export const sweepExcitations = {
+  offsetHz: { name: '频偏 Δf', unit: 'Hz' },
   frequencyGHz: { name: '频率', unit: 'GHz' },
   inputPowerDbm: { name: 'RF 输入功率', unit: 'dBm' },
   opticalPowerDbm: { name: '光源功率', unit: 'dBm' },
 } as const;
 export type SweepAxis =
   | { kind: 'parameter'; binding: ParameterBinding }
-  | { kind: 'excitation'; id: 'frequencyGHz' | 'inputPowerDbm' }
+  | { kind: 'excitation'; id: 'frequencyGHz' | 'inputPowerDbm' | 'offsetHz' }
   | { kind: 'excitation'; id: 'opticalPowerDbm'; endpoint: EndpointRef; channelId?: OpticalSource['channelId'] };
 export type SweepDimension = { axis: SweepAxis; sampling: SweepSampling };
 export type SweepDefinition = SweepDimension & { analysis: AnalysisConfiguration; second?: SweepDimension };
@@ -88,6 +89,7 @@ export function prepareSweep(project: Project, { analysis, axis, second }: Sweep
         throw new Error('复光场激励由接线器件提供，请选择该器件的实际参数。');
       const metadata = sweepExcitations[axis.id];
       if (!metadata) throw new Error('分析激励未注册。');
+      if (axis.id === 'offsetHz' && model!.id !== 'ssb-phase') throw new Error('频偏扫描需要 SSB 相噪模型。');
       unit = metadata.unit;
       if (axis.id === 'opticalPowerDbm') {
         const matches = (analysis.excitation?.opticalSources ?? []).flatMap((s, i) =>
@@ -136,6 +138,7 @@ export function prepareSweep(project: Project, { analysis, axis, second }: Sweep
       if (effective) overrides.push({ binding: effective, value: { kind: 'fixed', value } });
       else if (axis.kind === 'excitation') {
         if (axis.id === 'frequencyGHz') pointConfig = { ...pointConfig, frequencyGHz: value };
+        else if (axis.id === 'offsetHz') pointConfig = { ...pointConfig, offsetHz: value };
         else if (axis.id === 'inputPowerDbm') pointConfig = { ...pointConfig, excitation: { ...pointConfig.excitation, inputPowerDbm: value } };
         else pointConfig = { ...pointConfig, excitation: { ...pointConfig.excitation,
           opticalSources: pointConfig.excitation!.opticalSources!.map((s, i) => i === opticalIndex ? { ...s, powerDbm: value } : s) } };

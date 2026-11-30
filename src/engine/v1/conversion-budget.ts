@@ -24,6 +24,7 @@ import type { SignalGraph, SignalPort } from './signal-graph';
 export type ConversionBudgetInput = RfBudgetInput & { opticalSources?: readonly OpticalSource[] };
 
 type ConversionSegment = {
+  noiseStage: NoiseStage;
   eoEdgeIndex: number;
   oeEdgeIndex: number;
   pdInput: EndpointRef;
@@ -242,13 +243,14 @@ export function createConversionPathBudget(graph: SignalGraph, { workingPointOut
         } else if (extrapolated) {
           limit = { endpoint: eoInput, failure: 'outside-domain', reason: '调制超出小信号范围，无法合成该工作点的整链噪声。' };
         }
-        noiseStages.push({ gainDb: gain, limit,
+        const noiseStage = { gainDb: gain, limit,
           terms: conversionNoise(pd, detector, pdInput, edge.to.ref, optical, averageCurrent, frequencyGHz,
-          ref => instances.get(JSON.stringify(ref.instancePath))) });
+          ref => instances.get(JSON.stringify(ref.instancePath))) };
+        noiseStages.push(noiseStage);
         const inputRating = checkInputRating(eoInput, edge.from.definition.inputRating, powerDbm);
         gainDb = addGain(gainDb, gain);
         powerDbm = addGain(powerDbm, gain);
-        segments.push({ eoEdgeIndex: i, oeEdgeIndex: oeIndex, eoOutput: edge.to.ref, pdInput, channelId, optical, pdPowerDbm, inputRating,
+        segments.push({ eoEdgeIndex: i, oeEdgeIndex: oeIndex, eoOutput: edge.to.ref, pdInput, channelId, optical, pdPowerDbm, inputRating, noiseStage,
           transmitter, responsivity: rho, gainDb: gain, rfOutputDbm: powerDbm, modulationDepth, averageCurrent,
           extrapolated });
         i = oeIndex;

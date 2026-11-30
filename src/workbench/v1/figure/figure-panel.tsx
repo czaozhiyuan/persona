@@ -23,6 +23,8 @@ import {
 import { AxisSampling } from './axis-sampling';
 import { GridFigure, type GridRun } from './grid-figure';
 import { FigurePlot } from './figure-plot';
+import { PhaseFields } from './phase-settings';
+import { defaultPhase } from '../../../engine/v1/phase-noise';
 import './figure.css';
 
 const shortLimit = 64;
@@ -245,7 +247,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           return;
         }
         if (task.status === 'complete') {
-          const { comparisons: _comparisons, ...controls } = f;
+          const { comparisons: _comparisons, second: _second, ...controls } = f;
           const capture = {
             id: ++runNumber.current,
             time: new Date().toISOString(),
@@ -314,6 +316,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
       ...cfg,
       modelId: m.id,
       modelVersion: m.version,
+      ...(m.id === 'ssb-phase' ? { offsetHz: cfg.offsetHz ?? 1000, figure: { ...f, second: undefined, axis: 'offsetHz', grid: 'list', list: '100, 1000, 10000' } }
+        : f.axis === 'offsetHz' || f.second?.axis === 'offsetHz' ? { figure: { ...f, second: undefined, axis: 'frequencyGHz', grid: 'linear-count', start: '0', stop: '10', spacing: '11' } } : {}),
       ...(field && { figure:{...f,axis:'frequencyGHz' as const,second:undefined}, scanParameters:undefined }),
       observations: [observation(m.results[0], m.id, linkId, selected)],
       excitation: field ? {} : local
@@ -326,6 +330,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     setEmptyTarget(ids.length ? undefined : { linkId: nextLink, endpoint: at });
     edit({
       ...cfg,
+      ...(cfg.modelId === 'ssb-phase' && nextLink !== linkId && { phaseNoise: undefined }),
       observations: ids.map((id) => {
         const existing = nextLink === linkId && cfg.observations.find(item => item.metricId === id);
         return existing || observation(model.results.find(m => m.id === id)!, cfg.modelId, nextLink,
@@ -367,7 +372,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               </option>
             )}
             <optgroup label="分析激励">
-              {Object.entries(sweepExcitations).filter(([axis])=>cfg.modelId!==fieldAnalysisId || axis==='frequencyGHz').map(([id, x]) => (
+              {Object.entries(sweepExcitations).filter(([id]) => model?.id === fieldAnalysisId ? id === 'frequencyGHz'
+                : id !== 'offsetHz' || model?.id === 'ssb-phase').map(([id, x]) => (
                 <option key={id} value={id}>
                   {x.name} ({x.unit})
                 </option>
@@ -551,6 +557,9 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         {axisSelect('X', f, binding)}
         {f.second && axisSelect('Y', f.second, f.second.binding)}
       </div>
+      {cfg.modelId === 'ssb-phase' && <PhaseFields config={cfg.phaseNoise ?? defaultPhase} offset={cfg.offsetHz}
+        trace={link ? options.resolveNamedLink(link, { opticalSources: cfg.excitation?.opticalSources?.map(s => ({ ...s.endpoint, channelId: s.channelId })) }).trace : undefined}
+        setOffset={offsetHz => edit({ ...cfg, offsetHz })} change={phaseNoise => edit({ ...cfg, phaseNoise })}/>}
       <fieldset className="figure-legend">
         <legend>{second ? '结果指标' : 'Y 指标'}</legend>
         {model?.results.map((m) => (

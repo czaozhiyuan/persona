@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { Project } from '../../../model/v1/types';
 import { formatNumber as fmt, resultText, type SweepTask } from './figure-data';
 import { exportFigure } from './figure-export';
+import { PhaseDetails } from './phase-settings';
 import {
   cellAxis,
   colorFor,
@@ -184,6 +185,7 @@ export function GridFigure({
       <p aria-label="格点游标">
         {xText} · {yText} · {cursor}
       </p>
+      <PhaseDetails terms={selected?.phaseContributions}/>
       {error && <p role="alert">{error}</p>}
       <svg
         ref={svg}
