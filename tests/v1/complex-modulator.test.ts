@@ -8,6 +8,8 @@ import type { OpticalField } from '../../src/engine/v1/signal-spectrum';
 import { parseProjectJson, serializeProjectJson } from '../../src/storage/v1/project-json';
 import { createAnalysisSweepRunner } from '../../src/engine/v1/analysis-sweep';
 import { createProjectStore } from '../../src/state/v1/project-store';
+import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
+import { nestedModulator } from './fixtures/nested-modulator';
 
 const fixed = (value: number) => ({ kind: 'fixed' as const, value });
 const close = (x: number, y: number, tol = 1e-10) => assert.ok(Math.abs(x - y) <= tol, `${x} vs ${y}, tolerance ${tol}`);
@@ -43,6 +45,21 @@ function field(p: Project) {
   const s = run.observations[0].signal; assert.equal(s.type, 'OPTICAL'); return s.fields![0];
 }
 const power = (f: OpticalField) => f.lines.reduce((s, l) => s + l.amplitude.re ** 2 + l.amplitude.im ** 2, 0);
+test('nested output aliases preserve the failed driver and isolate independent outputs on the same module', () => {
+  const project = parseProjectJson(serializeProjectJson(nestedModulator()));
+  const analysis = project.analyses![0];
+  for (const order of [2,28]) {
+    const [empty,alias,direct,healthy] = solveAnalysisPoint(project,analysis,
+      [{binding:analysis.scanParameters![0],value:fixed(order)}]).results.map(r => r.result);
+    assert.equal(empty.status,'missing');
+    assert.equal(healthy.status,'ok'); close(healthy.value,.001);
+    assert.equal(alias.status,direct.status);
+    if (order === 2) {
+      assert.equal(alias.status,'numerical-failure'); assert.equal(direct.status,'numerical-failure');
+      assert.equal(alias.reason,direct.reason); assert.match(alias.reason,/未收敛.*0\.0006704.*目标 1e-12 W/);
+    } else { assert.equal(alias.status,'ok'); close(alias.value,.001); }
+  }
+});
 const line = (f: OpticalField, n: number) => f.lines.find(l => l.frequencyHz === n * 1e9)?.amplitude ?? { re: 0, im: 0 };
 // Independent periodic quadrature; all fixture tones are integer multiples of 1 GHz.
 function coeff(fn: (t: number) => [number, number], n: number) {

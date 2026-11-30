@@ -19,7 +19,7 @@ export const prepareFieldReading: AnalysisModel['prepare'] = (project, _excitati
       run ??= runSpectrumGraph(project, fieldRequest({ observations: settings.observations ?? [{ metricId, target }] }));
       const ref = target.endpoint, signal = run.observations.find(o => signalPortKey(o.endpoint) === signalPortKey(ref))?.signal;
       if (signal?.type !== 'OPTICAL') {
-        const d = run.diagnostics.find(d => JSON.stringify(d.instancePath) === JSON.stringify(ref.instancePath));
+        const d = [...run.diagnostics].reverse().find(d => d.portId === ref.portId && JSON.stringify(d.instancePath) === JSON.stringify(ref.instancePath));
         return unavailable('W', d?.reason ?? '观察端口缺少有效光场。', d?.status ?? 'missing');
       }
       if (metricId === 'field-power') {

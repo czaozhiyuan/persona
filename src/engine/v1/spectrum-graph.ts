@@ -7,14 +7,14 @@ import { explicitSpectrumSource, spectrumLimits } from './spectrum-device';
 import { SpectrumError } from './discrete-fourier';
 import type { DeviceSignal, SignalType, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumPort, SpectrumRequest } from './spectrum-device';
 
-export type SpectrumNet = { driver?: SpectrumVertex; invalid: boolean; floatingInput: boolean; signal?: DeviceSignal };
+export type SpectrumNet = { driver?: SpectrumVertex; invalid: boolean; floatingInput: boolean; signal?: DeviceSignal; failure?: SpectrumDiagnostic };
 type Link = { to: SpectrumVertex; outgoing: boolean; incoming: boolean; mappingPort?: SpectrumVertex; lossDb: number };
 export type SpectrumVertex = {
   ref: EndpointRef; port: PortDefinition; links: Link[]; net?: SpectrumNet;
   node?: SpectrumNode; role?: SpectrumPort; unmapped?: boolean; lossFromDriverDb?: number; received?: DeviceSignal; wireProblem?: string; boundarySource?: DeviceSignal;
 };
 export type SpectrumNode = {
-  instance: ResolvedInstance; ports: SpectrumVertex[]; model?: SpectrumDeviceModel; invalid: boolean; sources: Map<string,DeviceSignal>;
+  instance: ResolvedInstance; ports: SpectrumVertex[]; model?: SpectrumDeviceModel; invalid: boolean; sources: Map<string,DeviceSignal>; failure?: SpectrumDiagnostic;
 };
 
 /** Follow legal signal flow from a driver, or back toward dangling aliases from an optional receiver. */

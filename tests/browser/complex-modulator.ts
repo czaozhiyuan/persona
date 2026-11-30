@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { builtInDefinitions } from '../../src/library/v1/built-in';
 import { parseProjectJson, serializeProjectJson } from '../../src/storage/v1/project-json';
 import type { ComponentDefinition, Project } from '../../src/model/v1/types';
+import { nestedModulator } from '../v1/fixtures/nested-modulator';
 
 const fixed = (value: number) => ({ kind: 'fixed' as const, value });
 const ids = ['library-laser', 'library-mzm'];
@@ -56,7 +57,21 @@ try {
   let saved = ''; for await (const chunk of savedStream) saved += chunk;
   assert.equal(parseProjectJson(saved).analyses![0].modelId, 'modulator-field'); await open(saved);
   const values = await run();
-  assert.ok(observed.length >= 6 && observed.every(u => /^(blob|data):/.test(u)));
+  await open(serializeProjectJson(nestedModulator()));
+  await label('已保存分析').selectOption('order');
+  await panel.getByRole('button', { name:'运行扫描' }).click();
+  await panel.getByRole('status').filter({hasText:'新计算'}).waitFor();
+  const csvDownload = page.waitForEvent('download');
+  await panel.getByRole('button',{name:'导出 CSV',exact:true}).click();
+  const csvStream = await (await csvDownload).createReadStream(); assert.ok(csvStream);
+  let evidence = '';
+  for await (const chunk of csvStream) evidence += chunk;
+  const rows = evidence.split(/\r?\n/).filter(r=>r.includes('"field-power"')).map(r=>r.split('","'));
+  assert.deepEqual(rows.map(r=>r[14]),['missing','missing','numerical-failure','ok','numerical-failure','ok','ok','ok']);
+  assert.match(rows[2][15],/未收敛.*0\.0006704.*目标 1e-12 W/);
+  assert.equal(rows[2][15],rows[4][15]);
+  for (const i of [3,5,6,7]) assert.ok(Math.abs(Number(rows[i][13])-.001)<1e-12);
+  assert.ok(observed.length >= 8 && observed.every(u => /^(blob|data):/.test(u)));
   assert.deepEqual(requests, []); assert.deepEqual(failures, []);
   console.log(JSON.stringify({ chrome: browser.version(), powerW: values, workers: observed.length, requests, failures }));
 } finally { await browser.close() }
