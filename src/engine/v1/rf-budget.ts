@@ -4,12 +4,13 @@ import type { EndpointRef, Project } from '../../model/v1/types';
 import { addGain, budgetValue, checkInputRating, unavailable } from './budget-metric';
 import type { BudgetMetric, InputRatingCheck } from './budget-metric';
 import { resolveEmpiricalValue } from './empirical-value';
+import { cascadeNoise, rfNoiseStage, type LinkNoise, type NoiseStage } from './link-noise';
 import type { ResolvedInstance } from './hierarchy';
 import { createPathResolver } from './path-resolver';
 import type { LocalPathRequest, PathResult } from './path-resolver';
 import type { SignalEdge, SignalGraph, SignalPort } from './signal-graph';
 
-export type RfBudgetInput = { frequencyGHz: number; inputPowerDbm?: number };
+export type RfBudgetInput = { frequencyGHz: number; inputPowerDbm?: number; noiseBandwidthHz?: number; measurementNoisePsd?: number };
 export const DEFAULT_RF_INPUT_POWER_DBM = 0;
 
 export function isRfFrequency(frequencyGHz: number): boolean {
@@ -37,6 +38,7 @@ export type RfBudget = RfStageValues & {
   frequencyGHz: number;
   powerDbm: BudgetMetric<'dBm'>;
   stages: readonly RfStage[];
+  noise?: LinkNoise;
   pathIssue?: RfPathIssue;
 };
 
@@ -97,6 +99,7 @@ export function createRfPathBudget(graph: SignalGraph) {
     let gainDb = budgetValue('dB', 0);
     let factor: BudgetMetric<'ratio'> | undefined;
     const stages: RfStage[] = [];
+    const noiseStages: NoiseStage[] = [];
     function appendStage(port: SignalPort, incoming?: RfStage['incoming']) {
       stages.push({
         endpoint: port.ref, powerDbm, cumulativeGainDb: gainDb, cumulativeNfDb: noiseFigure(factor), incoming,
@@ -110,6 +113,7 @@ export function createRfPathBudget(graph: SignalGraph) {
       if (source.kind === 'transfer' && source.transfer.kind === 'rf') {
         const instance = instances.get(JSON.stringify(edge.from.ref.instancePath));
         device = resolveRfStage(source.transfer, instance, frequencyGHz);
+        noiseStages.push(rfNoiseStage(edge.to.ref, device.gainDb, device.nfDb));
         // Friis weights this device's noise by the cumulative gain before the device.
         factor = appendNoise(factor, device.nfDb, gainDb);
         gainDb = addGain(gainDb, device.gainDb);
@@ -127,7 +131,8 @@ export function createRfPathBudget(graph: SignalGraph) {
         status: hasStageData ? 'partial' : 'error', stages };
     }
     const status = available === 3 ? 'valid' : available > 0 || hasStageData ? 'partial' : 'error';
-    return { status, frequencyGHz, stages, gainDb, nfDb, powerDbm };
+    const noise = cascadeNoise(noiseStages, trace.steps[0].port.ref, trace.steps.at(-1)!.port.ref, input.noiseBandwidthHz, input.measurementNoisePsd);
+    return { status, frequencyGHz, stages, gainDb, nfDb, powerDbm, noise };
   };
 }
 

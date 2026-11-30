@@ -32,6 +32,21 @@ function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
         <div><dt>外部 50 Ω Vpp</dt><dd><Metric metric={voltages.vpp} /></dd></div>
       </>}
     </dl>
+    {point.kind !== 'unresolved' && point.noise && <details><summary>噪声分项 · 加载 50 Ω · 单边 PSD</summary>
+      <p>输出参考面 · {showEndpoint(point.noise.reference)}。含源总量计入输入参考源和 DUT 项，测量接收机单列。</p>
+      <div className="v1-budget-table"><table><thead><tr><th>分类 / 来源</th><th>局部功率参考面</th><th>电流 PSD</th><th>局部功率 PSD</th><th>后续增益</th><th>折算到输出</th></tr></thead>
+        <tbody>{point.noise.contributions.map((t, index) => <tr key={index}>
+          <th>{({source:'源',dut:'DUT',receiver:'测量'})[t.category]} · {t.name}<br />{showEndpoint(t.endpoint)}{t.temperatureK !== undefined && ` · ${t.temperatureK} K`}</th>
+          <td>{showEndpoint(t.localPlane ?? t.endpoint)}</td><td><Metric metric={t.currentPsd} /></td><td><Metric metric={t.psd} /></td>
+          <td><Metric metric={t.downstreamGainDb} /></td><td><Metric metric={t.outputPsd} /></td>
+        </tr>)}</tbody></table></div>
+      <dl className="v1-budget-metrics">
+        <div><dt>DUT 附加输出 PSD</dt><dd><Metric metric={point.noise.addedPsd} /></dd></div>
+        <div><dt>含源总输出 PSD</dt><dd><Metric metric={point.noise.totalPsd} /></dd></div>
+        <div><dt>输入折算总 PSD</dt><dd><Metric metric={point.noise.inputPsd} /></dd></div>
+        {point.noise.integratedPower && <div><dt>带内总噪声功率</dt><dd><Metric metric={point.noise.integratedPower} /></dd></div>}
+      </dl>
+    </details>}
     {issue && <p role="status">{issue.reason}{issue.endpoint && ` · ${showEndpoint(issue.endpoint)}`}</p>}
     {point.kind === 'rf' && point.stages.length > 0 && <details>
       <summary>纯射频逐级结果</summary>
@@ -109,7 +124,7 @@ function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
   </div>;
 }
 
-export function LinkBudgetPanel({ trialControls, diagnostics, link, budget, single, conditions, hasRfInput, frequency, setFrequency, setInputPower, labels, locate }: {
+export function LinkBudgetPanel({ trialControls, diagnostics, link, budget, single, conditions, hasRfInput, frequency, setFrequency, setInputPower, setNoiseCondition, labels, locate }: {
   trialControls: ReactNode;
   diagnostics: ReactNode;
   single: LinkBudgetPoint;
@@ -121,14 +136,15 @@ export function LinkBudgetPanel({ trialControls, diagnostics, link, budget, sing
   frequency: number;
   setFrequency: (frequency: number) => void;
   setInputPower: (power: number | undefined) => void;
+  setNoiseCondition: (key: 'noiseBandwidthHz' | 'measurementNoisePsd', value: number | undefined) => void;
   locate: (endpoint: EndpointRef) => void;
 }) {
   const [range, setRange] = useState<RfScanRange>();
   const [metric, setMetric] = useState<ScanMetric>('gainDb');
   const [editingPower, setEditingPower] = useState(false);
-  const { inputPowerDbm, opticalSources } = conditions;
-  const scan = useMemo(() => range && budget.scanNamedLink(link, range, { inputPowerDbm, opticalSources }),
-    [budget, inputPowerDbm, opticalSources, link, range]);
+  const { inputPowerDbm, opticalSources, noiseBandwidthHz, measurementNoisePsd } = conditions;
+  const scan = useMemo(() => range && budget.scanNamedLink(link, range, { inputPowerDbm, opticalSources, noiseBandwidthHz, measurementNoisePsd }),
+    [budget, inputPowerDbm, opticalSources, noiseBandwidthHz, measurementNoisePsd, link, range]);
   const selectedPoint = scan?.points.find(point => point.frequencyGHz === frequency);
 
   return <section className="v1-link-budget" aria-labelledby="v1-link-budget-heading">
@@ -144,6 +160,13 @@ export function LinkBudgetPanel({ trialControls, diagnostics, link, budget, sing
           setInputPower(Number.isFinite(value) ? value : undefined);
         }} /></label>
     </div>
+    <details><summary>噪声观测条件</summary><div className="v1-link-fields">
+      {([['noiseBandwidthHz','等效噪声带宽 (Hz)'], ['measurementNoisePsd','外部测量接收机 PSD (W/Hz)']] as const).map(([key,label]) =>
+        <label key={key}>{label}<input type="number" step="any" min={0} name={key} value={conditions[key] ?? ''} onChange={event => {
+          const value = event.currentTarget.valueAsNumber;
+          setNoiseCondition(key, Number.isFinite(value) ? value : undefined);
+        }} /></label>)}
+    </div></details>
     {trialControls}
     <div className="v1-single-point"><PointDetails point={single} labels={labels} locate={locate} /></div>
     {diagnostics}

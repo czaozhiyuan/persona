@@ -14,7 +14,7 @@ export type DcLoad = { portId: string; powerW?: DcValue };
 
 export type OpticalRoute = PortPair & ChannelFilter & { gainDb?: Quantity<OpticalValue> };
 
-export type OpticalEmitter = { powerDbm?: Quantity<OpticalValue> };
+export type OpticalEmitter = { powerDbm?: Quantity<OpticalValue>; rinDbHz?: 'ideal' | Quantity<RfValue> };
 export const dmlModes = ['measured', 'current', 'direct50'] as const;
 export type DmlMode = typeof dmlModes[number];
 export const receiverModes = ['external50', 'parallel50', 'active50'] as const;
@@ -23,7 +23,7 @@ export type ReceiverMode = typeof receiverModes[number];
 export type Transfer =
   | (PortPair & { kind: 'control' })
   | (PortPair & { kind: 'rf'; gainDb?: Quantity<RfValue>; nfDb?: Quantity<RfValue> })
-  | (OpticalRoute & { kind: 'optical'; insertionLossDb?: Quantity<OpticalValue> })
+  | (OpticalRoute & { kind: 'optical'; insertionLossDb?: Quantity<OpticalValue>; noiseRole?: 'passive' | 'active' })
   | (PortPair & { kind: 'splitter'; secondPortId: string; firstPercent?: Quantity<FixedValue>; excessLossDb?: Quantity<FixedValue> })
   | (PortPair & ChannelFilter & { kind: 'digitalTx' })
   | (PortPair & ChannelFilter & { kind: 'digitalRx'; sensitivityDbm?: Quantity<OpticalValue>; overloadDbm?: Quantity<OpticalValue> })
@@ -51,6 +51,11 @@ export type Transfer =
     responsivity?: Quantity<OpticalValue>;
     responseDb?: Quantity<RfValue>;
     loadedGain?: Quantity<RfValue>;
+    darkCurrent?: DcValue;
+    terminationK?: DcValue;
+    addedNoisePsd?: Quantity<RfValue>;
+    activeNoiseCoverage?: 'complete' | 'electronics';
+    noiseTransimpedance?: Quantity<RfValue>;
   })
   | (PortPair & { kind: 'dc'; efficiency?: DcValue; capacity?: DcCapacity });
 

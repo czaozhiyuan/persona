@@ -8,11 +8,13 @@ import type { OpticalChannelId } from '../../../model/v1/channels';
 import type { ReceiverMode } from '../../../model/v1/device';
 
 export type ReceiverQuery = { frequencyGHz?: number; channelId?: OpticalChannelId };
-const fields = ['responsivity', 'responseDb', 'loadedGain'] as const;
+const fields = ['responsivity', 'responseDb', 'loadedGain', 'darkCurrent', 'terminationK', 'addedNoisePsd', 'noiseTransimpedance'] as const;
 type Field = typeof fields[number];
 
 export function usesReceiverField(mode: ReceiverMode | undefined, field: Field) {
   if (!mode) return false;
+  if (field === 'terminationK') return mode === 'parallel50';
+  if (field === 'noiseTransimpedance') return mode === 'active50';
   return mode === 'active50' ? field !== 'responseDb' : field !== 'loadedGain';
 }
 
@@ -39,7 +41,8 @@ export function receiverParameterVisible(instance: ResolvedInstance, parameterId
     const mode = receiverMode(transfer.receiver, instance);
     for (const field of fields) {
       if (!references(transfer[field])) continue;
-      if (usesReceiverField(mode, field)) return true;
+      const externalCurrentNoise = field === 'darkCurrent' || field === 'noiseTransimpedance';
+      if (usesReceiverField(mode, field) && (!externalCurrentNoise || mode !== 'active50' || transfer.activeNoiseCoverage === 'electronics')) return true;
       inactive = true;
     }
   }

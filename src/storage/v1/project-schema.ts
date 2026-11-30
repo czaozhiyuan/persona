@@ -110,14 +110,15 @@ const parameterValue: Check = (value, path) => {
 };
 const parameter = byKind({
   numeric: shape({
-    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'A/W', 'V/W', 'W/V', 'W/A', 'A/V', 'deg', 'ohm', 'ratio', '%'),
+    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'A/W', 'V/W', 'W/V', 'W/A', 'A/V', 'deg', 'dB/Hz', 'W/Hz', 'A²/Hz', 'K', 'ohm', 'ratio', '%'),
     valueKind: oneOf('fixed', 'rfCurve', 'channelTable', 'rfValue', 'opticalValue'),
   }, { overridable: boolean, range: shape({}, limits), defaultValue: empirical }),
   enum: shape({ ...identity, kind: oneOf('enum'), options: list(text) }, { overridable: boolean, defaultValue: text }),
 });
 const port = shape({ id: text, type: oneOf('RF', 'OPTICAL', 'DC_POWER', 'AC_POWER', 'CONTROL'), direction: oneOf('in', 'out', 'bidirectional') }, {
   side: oneOf('top', 'left'),
-  name: text, channelIds: channels, opticalEmitter: shape({}, { powerDbm: opticalQuantity }), inputVoltageV: dcQuantity, outputVoltageV: dcQuantity,
+  name: text, channelIds: channels, opticalEmitter: shape({}, { powerDbm: opticalQuantity,
+    rinDbHz: (v, p) => v === 'ideal' ? undefined : rfQuantity(v, p) }), inputVoltageV: dcQuantity, outputVoltageV: dcQuantity,
   acLoadW: dcQuantity, supplyCapacity: shape({ unit: oneOf('W', 'A'), value: fixed }), inputRating: shape({ unit: oneOf('dBm', 'V', 'A', 'W') }, limits),
 });
 const portPair = { fromPortId: text, toPortId: text };
@@ -125,7 +126,7 @@ const opticalOptions = { channelIds: channels, gainDb: opticalQuantity };
 const transfer = byKind({
   control: shape({ ...portPair, kind: oneOf('control') }),
   rf: shape({ ...portPair, kind: oneOf('rf') }, { gainDb: rfQuantity, nfDb: rfQuantity }),
-  optical: shape({ ...portPair, kind: oneOf('optical') }, { ...opticalOptions, insertionLossDb: opticalQuantity }),
+  optical: shape({ ...portPair, kind: oneOf('optical') }, { ...opticalOptions, insertionLossDb: opticalQuantity, noiseRole: oneOf('passive','active') }),
   wavelengthConversion: shape({
     ...portPair, kind: oneOf('wavelengthConversion'), fromChannelId: text, toChannelId: text,
   }, { gainDb: opticalQuantity }),
@@ -140,6 +141,8 @@ const transfer = byKind({
   }),
   oe: shape({ ...portPair, kind: oneOf('oe') }, {
     channelIds: channels, responsivity: opticalQuantity, responseDb: rfQuantity, loadedGain: rfQuantity,
+    darkCurrent: dcQuantity, terminationK: dcQuantity, addedNoisePsd: rfQuantity,
+    activeNoiseCoverage: oneOf('complete', 'electronics'), noiseTransimpedance: rfQuantity,
     receiver: (value, path) => typeof value === 'string' ? oneOf(...receiverModes)(value, path) : parameterRef(value, path),
   }),
   dc: shape({ ...portPair, kind: oneOf('dc') }, { efficiency: dcQuantity, capacity: dcCapacity }),
@@ -182,7 +185,7 @@ const requiredEdge: Check = (value, path) => {
 };
 const link = shape(identity, {
   from: endpoint, to: endpoint, channelId: text, via: list(requiredEdge),
-  trial: shape({ frequencyGHz: number }, { inputPowerDbm: number,
+  trial: shape({ frequencyGHz: number }, { inputPowerDbm: number, noiseBandwidthHz: number, measurementNoisePsd: number,
     opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
 });
 const analysis = shape({ ...identity, modelId: text, modelVersion: text, observations: list(shape({
@@ -192,7 +195,7 @@ const analysis = shape({ ...identity, modelId: text, modelVersion: text, observa
   }),
 })) }, {
   scanParameters: list(shape({ instancePath, parameterId: text })), frequencyGHz: number,
-  excitation: shape({}, { inputPowerDbm: number, opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
+  excitation: shape({}, { inputPowerDbm: number, noiseBandwidthHz: number, measurementNoisePsd: number, opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
 });
 const routeIdentity = { modulePath: instancePath, wire: byKind({
   connection: shape({ kind: oneOf('connection'), id: text }),

@@ -29,6 +29,8 @@ const insertionLoss = { ...numeric('loss', '插入损耗', 'dB', { min: 0 }), de
 const capacity = numeric('capacity', '额定输出功率', 'W', { min: 0 });
 
 const emitter = { powerDbm: parameter('power') };
+const rin = { ...numeric('rin', '光源单边 RIN', 'dB/Hz'), valueKind: 'rfValue' } as const;
+const laserEmitter = { ...emitter, rinDbHz: parameter(rin.id) };
 const laserPower = { ...numeric('power', '信号光输出功率', 'dBm'), valueKind: 'opticalValue', defaultValue: fixed(16) } as const;
 
 export const blankComponentId = 'library-empty-component';
@@ -59,8 +61,8 @@ export const builtInDefinitions = [
   { kind: 'module', id: blankEnclosureId, name: '空机箱', ports: [], instances: [],
     physicalEnclosure: { widthMm: 440, depthMm: 350, heightMm: 44.45 } },
   { kind: 'component', id: 'library-pcb', controlRouting: true, iconKey: 'controlCircuit', name: '控制电路', ports: [fiveVoltInput] },
-  { kind: 'component', id: 'library-laser', iconKey: 'laser', name: '激光器', parameters: [laserPower],
-    ports: [{ ...port('OPT_OUT', '光输出', 'OPTICAL', 'out'), opticalEmitter: emitter }, fiveVoltInput] },
+  { kind: 'component', id: 'library-laser', iconKey: 'laser', name: '激光器', parameters: [laserPower, rin],
+    ports: [{ ...port('OPT_OUT', '光输出', 'OPTICAL', 'out'), opticalEmitter: laserEmitter }, fiveVoltInput] },
   {
     kind: 'component', id: 'library-splitter', iconKey: 'splitter', name: '光分路器（1×2）',
     ports: [port('OPT_IN', '公共口', 'OPTICAL', 'bidirectional'),
@@ -85,9 +87,9 @@ export const builtInDefinitions = [
   },
   {
     kind: 'component', id: 'library-dml', iconKey: 'dml', name: '直调激光器',
-    ports: [rfPorts[0], { ...opticalPorts[1], opticalEmitter: emitter }, fiveVoltInput],
+    ports: [rfPorts[0], { ...opticalPorts[1], opticalEmitter: laserEmitter }, fiveVoltInput],
     parameters: [{ id: 'mode', name: 'DML 工作点模式', kind: 'enum', options: dmlModes, defaultValue: 'measured', overridable: true },
-      { ...laserPower, name: '平均输出信号光功率 P0' },
+      { ...laserPower, name: '平均输出信号光功率 P0' }, rin,
       { ...numeric('slope', '加载 50 Ω 的直调系数 K(f)', 'W/V', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(0.01) },
       numeric('biasCurrent', '偏置电流 Ibias', 'A', { min: 0 }), numeric('thresholdCurrent', '阈值电流 Ith', 'A', { min: 0 }),
       numeric('slopeEfficiency', '光功率斜率 S', 'W/A', { min: 0 }),
@@ -110,9 +112,14 @@ export const builtInDefinitions = [
     ports: [port('OPT_IN', '光输入', 'OPTICAL', 'in'), port('RF_OUT', '射频输出', 'RF', 'out'), fiveVoltInput],
     parameters: [{ id: 'receiver', name: '外接 50 Ω 时的接收结构', kind: 'enum', options: receiverModes, overridable: true, defaultValue: 'external50' },
       { ...numeric('responsivity', '响应度', 'A/W', { min: 0 }), valueKind: 'opticalValue', defaultValue: fixed(0.8) }, { ...numeric('response', '无源 PD 归一化幅频响应（缺省平坦）', 'dB'), valueKind: 'rfValue', defaultValue: fixed(0) },
-      { ...numeric('loadedGain', '有源接收机加载转换增益', 'V/W'), valueKind: 'rfValue' }],
+      { ...numeric('loadedGain', '有源接收机加载转换增益', 'V/W'), valueKind: 'rfValue' },
+      numeric('darkCurrent', 'PD 暗电流', 'A', { min: 0 }), numeric('terminationK', '内部终端温度', 'K', { min: 0 }),
+      { ...numeric('addedNoise', '加载输出附加 PSD', 'W/Hz', { min: 0 }), valueKind: 'rfValue' },
+      { ...numeric('noiseZ', '已加载噪声跨阻', 'ohm', { min: 0 }), valueKind: 'rfValue' }],
     transfers: [{ kind: 'oe', fromPortId: 'OPT_IN', toPortId: 'RF_OUT', receiver: parameter('receiver'),
-      responsivity: parameter('responsivity'), responseDb: parameter('response'), loadedGain: parameter('loadedGain') }],
+      responsivity: parameter('responsivity'), responseDb: parameter('response'), loadedGain: parameter('loadedGain'),
+      darkCurrent: parameter('darkCurrent'), terminationK: parameter('terminationK'), addedNoisePsd: parameter('addedNoise'),
+      noiseTransimpedance: parameter('noiseZ') }],
   },
   {
     kind: 'component', id: 'library-optical-switch', iconKey: 'opticalSwitch', name: '光通断开关', ports: [...opticalPorts, fiveVoltInput],
@@ -126,13 +133,13 @@ export const builtInDefinitions = [
     kind: 'component', id: 'library-optical-attenuator', iconKey: 'opticalAttenuator', name: '光衰减器',
     ports: [port('OPT_IN', '光口 A', 'OPTICAL', 'bidirectional'), port('OPT_OUT', '光口 B', 'OPTICAL', 'bidirectional')],
     parameters: [{ ...attenuation, defaultValue: { kind: 'fixed', value: -3 } }],
-    transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', gainDb: parameter('gain') },
-      { kind: 'optical', fromPortId: 'OPT_OUT', toPortId: 'OPT_IN', gainDb: parameter('gain') }],
+    transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', gainDb: parameter('gain'), noiseRole: 'passive' },
+      { kind: 'optical', fromPortId: 'OPT_OUT', toPortId: 'OPT_IN', gainDb: parameter('gain'), noiseRole: 'passive' }],
   },
   {
     kind: 'component', id: 'library-optical-amplifier', iconKey: 'opticalAmplifier', name: '光放大器', ports: [...opticalPorts, fiveVoltInput],
     parameters: [{ ...numeric('gain', '光增益', 'dB'), defaultValue: { kind: 'fixed', value: 5 } }],
-    transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', gainDb: parameter('gain') }],
+    transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', gainDb: parameter('gain'), noiseRole: 'active' }],
   },
   {
     kind: 'component', id: 'library-circulator', iconKey: 'circulator', name: '光环形器',

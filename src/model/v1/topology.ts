@@ -45,6 +45,8 @@ export type OpticalSource = { endpoint: EndpointRef; channelId?: OpticalChannelI
 export type LinkTrial = {
   frequencyGHz: number;
   inputPowerDbm?: number;
+  noiseBandwidthHz?: number;
+  measurementNoisePsd?: number;
   opticalSources?: readonly OpticalSource[];
 };
 

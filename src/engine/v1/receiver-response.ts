@@ -16,6 +16,14 @@ export function hasReceiverValue(value: Detector['responseDb'], detector?: Resol
   return value?.kind === 'parameter' ? detector?.parameters.has(value.parameterId) === true : value !== undefined;
 }
 
+export function passiveTransimpedance(pd: Detector, detector: ResolvedInstance | undefined, frequencyGHz?: number): BudgetMetric<'ohm'> {
+  const mode = receiverMode(pd.receiver, detector);
+  if (mode !== 'external50' && mode !== 'parallel50') return unavailable('ohm', '请设置无源接收结构。');
+  const response = hasReceiverValue(pd.responseDb, detector) ? resolveEmpiricalValue('dB', pd.responseDb, { frequencyGHz }, detector) : budgetValue('dB', 0);
+  return response.availability === 'unavailable' ? unavailable('ohm', `归一化频响：${response.reason}`, response.failure)
+    : budgetValue('ohm', (mode === 'external50' ? 50 : 25) * 10 ** (response.value / 20));
+}
+
 export function loadedResponse(pd: Detector, detector: ResolvedInstance | undefined, rho: BudgetMetric<'A/W'>,
   frequencyGHz?: number): BudgetMetric<'V/W'> {
   const mode = receiverMode(pd.receiver, detector);
@@ -25,7 +33,6 @@ export function loadedResponse(pd: Detector, detector: ResolvedInstance | undefi
   }
   if (mode !== 'external50' && mode !== 'parallel50') return unavailable('V/W', '请设置接收结构。');
   if (rho.availability === 'unavailable') return unavailable('V/W', `响应度：${rho.reason}`, rho.failure);
-  const response = hasReceiverValue(pd.responseDb, detector) ? resolveEmpiricalValue('dB', pd.responseDb, { frequencyGHz }, detector) : budgetValue('dB', 0);
-  if (response.availability === 'unavailable') return unavailable('V/W', `归一化频响：${response.reason}`, response.failure);
-  return budgetValue('V/W', rho.value * (mode === 'external50' ? 50 : 25) * 10 ** (response.value / 20));
+  const z = passiveTransimpedance(pd, detector, frequencyGHz);
+  return z.availability === 'unavailable' ? unavailable('V/W', z.reason, z.failure) : budgetValue('V/W', rho.value * z.value);
 }

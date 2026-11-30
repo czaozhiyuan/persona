@@ -49,6 +49,8 @@ export function validatePortConstraints(port: PortDefinition, parameters: Readon
   if (port.opticalEmitter) {
     requireValid(port.type === 'OPTICAL' && supportsDirection(port.direction, 'out'), `${context}: 光源必须声明在光输出端口`);
     if (port.opticalEmitter.powerDbm) validateQuantity(parameters, 'dBm', port.opticalEmitter.powerDbm, ['fixed', 'channelTable'], context);
+    if (port.opticalEmitter.rinDbHz && port.opticalEmitter.rinDbHz !== 'ideal')
+      validateQuantity(parameters, 'dB/Hz', port.opticalEmitter.rinDbHz, ['fixed', 'rfCurve'], `${context} RIN`);
   }
   if (port.inputRating) {
     const { unit } = port.inputRating;
@@ -167,6 +169,10 @@ export function validateDevice(
       if (route.responsivity) validateQuantity(parameters, 'A/W', route.responsivity, kinds, context, 0);
       if (route.responseDb) validateQuantity(parameters, 'dB', route.responseDb, ['fixed', 'rfCurve'], context);
       if (route.loadedGain) validateQuantity(parameters, 'V/W', route.loadedGain, ['fixed', 'rfCurve'], context);
+      if (route.darkCurrent) validateQuantity(parameters, 'A', route.darkCurrent, ['fixed'], `${context} 暗电流`, 0);
+      if (route.terminationK) validateQuantity(parameters, 'K', route.terminationK, ['fixed'], `${context} 终端温度`, 0);
+      if (route.addedNoisePsd) validateQuantity(parameters, 'W/Hz', route.addedNoisePsd, ['fixed','rfCurve'], `${context} 附加噪声`, 0);
+      if (route.noiseTransimpedance) validateQuantity(parameters, 'ohm', route.noiseTransimpedance, ['fixed','rfCurve'], `${context} 噪声跨阻`, 0);
       if (typeof route.receiver === 'object') {
         const mode = parameters.get(route.receiver.parameterId);
         requireValid(mode?.kind === 'enum' && mode.options.every(option => receiverModes.some(value => value === option)),

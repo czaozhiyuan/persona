@@ -39,7 +39,8 @@ export function readPort(data: FormData, port: PortDefinition): PortDefinition {
     ...port, name, type, direction, channelIds,
     inputRating: sameRating ? previousRating : inputRating,
     opticalEmitter: type === 'OPTICAL' && supportsDirection(direction, 'out') && data.get('emitter') === 'yes'
-      ? { powerDbm: data.has('sourcePowerKind') ? readQuantity(data, 'sourcePower', opticalKinds) : port.opticalEmitter?.powerDbm } : undefined,
+      ? { powerDbm: data.has('sourcePowerKind') ? readQuantity(data, 'sourcePower', opticalKinds) : port.opticalEmitter?.powerDbm,
+        rinDbHz: choice(data, 'rinMode') === 'ideal' ? 'ideal' : readQuantity(data, 'rin', rfKinds) } : undefined,
     inputVoltageV: direction === 'in' ? voltage : undefined,
     outputVoltageV: direction === 'out' ? voltage : undefined,
     supplyCapacity: isPowerPort(type) && type === port.type && direction === 'out' && data.has('supplyCapacity') ? readSupplyCapacity(data) : undefined,
@@ -107,6 +108,7 @@ export function PortParameterFields({ port, occurrence, draft = false }: {
 function EmitterFields({ port, occurrence, draft }: { port: PortDefinition; occurrence: ResolvedInstance; draft: boolean }) {
   const [enabled, setEnabled] = useState(!!port.opticalEmitter);
   const active = draft ? enabled : !!port.opticalEmitter;
+  const [idealRin, setIdealRin] = useState(port.opticalEmitter?.rinDbHz === 'ideal');
   const modes = occurrence.definition.kind === 'component' ? occurrence.definition.transfers?.flatMap(t =>
     t.kind === 'dml' && t.toPortId === port.id ? [dmlMode(t.mode, occurrence)] : []) ?? [] : [];
   const measured = !modes.length || modes.includes('measured');
@@ -114,6 +116,13 @@ function EmitterFields({ port, occurrence, draft }: { port: PortDefinition; occu
     <label>光源端口<select name="emitter" value={active ? 'yes' : ''} onChange={event => setEnabled(event.target.value === 'yes')}>
       <option value="">普通光输出</option><option value="yes">连续光源输出</option>
     </select></label>
+    {active && <details><summary>光源噪声</summary>
+      <label>RIN 取值<select name="rinMode" value={idealRin ? 'ideal' : 'specified'} onChange={e => setIdealRin(e.target.value === 'ideal')}>
+        <option value="specified">器件参数</option><option value="ideal">理想无 RIN</option>
+      </select></label>
+      <QuantityField hidden={idealRin} name="rin" label="单边 RIN（dB/Hz）" unit="dB/Hz" kinds={rfKinds}
+        value={port.opticalEmitter?.rinDbHz === 'ideal' ? undefined : port.opticalEmitter?.rinDbHz} parameters={occurrence.definition.parameters ?? []} />
+    </details>}
     {active && modes.includes(undefined) && <p>DML 工作点模式未设置。</p>}
     {active && modes.length > 1 && <p>多条 DML 转换共用此输出，可从对应 RF 输入的命名链路查看工作点。</p>}
     {active && !measured && modes.some(m => m === 'current' || m === 'direct50') && <p>平均信号光功率由 DML 电流工作点计算。</p>}
@@ -167,7 +176,8 @@ export function readTransfer(data: FormData, transfer: Transfer): Transfer {
       firstPercent: readQuantity(data, 'percent', ['fixed']), excessLossDb: readQuantity(data, 'excess', ['fixed']) };
     case 'rf': return { ...transfer, ...ports, gainDb: readQuantity(data, 'gain', rfKinds), nfDb: readQuantity(data, 'nf', rfKinds) };
     case 'optical': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'),
-      gainDb: readQuantity(data, 'gain', opticalKinds), insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds) };
+      gainDb: readQuantity(data, 'gain', opticalKinds), insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds),
+      noiseRole: choice(data, 'noiseRole') === 'passive' ? 'passive' : choice(data,'noiseRole') === 'active' ? 'active' : undefined };
     case 'eo': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), supplyPortId: choice(data, 'supply') || undefined,
       insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds), vPi: readQuantity(data, 'vPi', rfKinds), biasDeg: readQuantity(data, 'biasDeg', ['fixed']) };
     case 'dml': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), mode: readDmlMode(choice(data, 'dmlMode')),
@@ -180,7 +190,13 @@ export function readTransfer(data: FormData, transfer: Transfer): Transfer {
       return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), receiver: readReceiver(choice(data, 'receiver')),
         responsivity: data.has('responsivityKind') ? readQuantity(data, 'responsivity', opticalKinds) : transfer.responsivity,
         responseDb: data.has('responseDbKind') ? readQuantity(data, 'responseDb', rfKinds) : transfer.responseDb,
-        loadedGain: data.has('loadedGainKind') ? readQuantity(data, 'loadedGain', rfKinds) : transfer.loadedGain };
+        loadedGain: data.has('loadedGainKind') ? readQuantity(data, 'loadedGain', rfKinds) : transfer.loadedGain,
+        darkCurrent: data.has('darkCurrentKind') ? readQuantity(data, 'darkCurrent', ['fixed']) : transfer.darkCurrent,
+        terminationK: data.has('terminationKKind') ? readQuantity(data, 'terminationK', ['fixed']) : transfer.terminationK,
+        addedNoisePsd: readQuantity(data, 'addedNoise', rfKinds),
+        activeNoiseCoverage: !data.has('noiseCoverage') ? transfer.activeNoiseCoverage : choice(data,'noiseCoverage') === 'complete' ? 'complete'
+          : choice(data,'noiseCoverage') === 'electronics' ? 'electronics' : undefined,
+        noiseTransimpedance: data.has('noiseZKind') ? readQuantity(data, 'noiseZ', rfKinds) : transfer.noiseTransimpedance };
     }
     case 'wavelengthConversion': return { ...transfer, ...ports, fromChannelId: channelId(choice(data, 'fromChannel')),
       toChannelId: channelId(choice(data, 'toChannel')), gainDb: readQuantity(data, 'gain', opticalKinds) };
@@ -222,6 +238,7 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
     ? new Set(occurrences.filter(item => item.definition.id === definition.id).map(item => dmlMode(driveRef, item)))
     : new Set([driveRef]);
   const allDrives = !!draft && typeof driveRef === 'object';
+  const [noiseCoverage, setNoiseCoverage] = useState(transfer.kind === 'oe' ? transfer.activeNoiseCoverage ?? '' : '');
   const [inputType, outputType] = transferTypes[transfer.kind];
   const inputPorts = definition.ports.filter(port => supportsDirection(port.direction, 'in') && port.type === inputType);
   const outputPorts = definition.ports.filter(port => supportsDirection(port.direction, 'out') && port.type === outputType);
@@ -308,6 +325,19 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
       <QuantityField hidden={!mixed && !usesReceiverField(mode, 'loadedGain')} name="loadedGain" label="有源 RF 预算必填 · 加载转换增益 C(f)（外接 50 Ω）" unit="V/W" kinds={rfKinds} value={transfer.loadedGain} parameters={parameters}
         onCurveApply={draft ? undefined : loadedGain => saveCurve({ ...transfer, loadedGain })} />
     </>}
+    {transfer.kind === 'oe' && <details><summary>接收器噪声模型</summary>
+      {(mixed || mode === 'active50') && <label>加载输出附加 PSD 的覆盖范围<select name="noiseCoverage" value={noiseCoverage} onChange={e => setNoiseCoverage(e.target.value)}>
+        <option value="">未声明</option><option value="complete">工作点总附加噪声，包含 shot、RIN 及内部热噪声</option>
+        <option value="electronics">电子学及内部热噪声，另算 shot 和 RIN</option>
+      </select></label>}
+      <QuantityField name="addedNoise" label="加载输出附加 PSD（理想附加噪声显式填 0）" unit="W/Hz" kinds={rfKinds} value={transfer.addedNoisePsd} parameters={parameters} minimum={0} />
+      <QuantityField hidden={!mixed && mode === 'active50' && noiseCoverage !== 'electronics'} name="darkCurrent" label="暗电流 (A)" unit="A" kinds={['fixed']} value={transfer.darkCurrent} parameters={parameters} minimum={0} />
+      <QuantityField hidden={!mixed && mode !== 'parallel50'} name="terminationK" label="内部终端实际温度 (K)" unit="K" kinds={['fixed']} value={transfer.terminationK} parameters={parameters} minimum={0} />
+      <QuantityField hidden={!mixed && (mode !== 'active50' || noiseCoverage !== 'electronics')} name="noiseZ" label="已加载噪声跨阻 (Ω)" unit="ohm" kinds={rfKinds} value={transfer.noiseTransimpedance} parameters={parameters} minimum={0} />
+    </details>}
+    {transfer.kind === 'optical' && <label>光路噪声模型<select name="noiseRole" defaultValue={transfer.noiseRole ?? ''}>
+      <option value="">按插损声明或待定</option><option value="passive">无源单路径</option><option value="active">有源光路（ASE 未建模）</option>
+    </select></label>}
     {transfer.kind === 'optical' && !transfer.gainDb &&
       <QuantityField name="insertionLoss" label="光插损" kinds={opticalKinds} value={transfer.insertionLossDb} parameters={parameters} minimum={0} />}
     {((transfer.kind === 'optical' && !transfer.insertionLossDb) || transfer.kind === 'wavelengthConversion') &&
