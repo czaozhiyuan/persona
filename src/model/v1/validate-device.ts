@@ -143,6 +143,8 @@ export function validateDevice(
         || route.channelIds.every(id => supply.channelIds?.includes(id))), `${context}: 供光通道不匹配`);
     }
     const kinds = route.kind === 'rf' ? ['fixed', 'rfCurve'] as const : ['fixed', 'channelTable'] as const;
+    if ((route.kind === 'rf' || route.kind === 'oe') && route.phaseDeg)
+      validateQuantity(parameters, 'deg', route.phaseDeg, ['fixed','rfCurve'], context + ' 正频率传输相位');
     if ('gainDb' in route && route.gainDb !== undefined) validateQuantity(parameters, 'dB', route.gainDb, kinds, context);
     if (route.kind === 'optical' && route.insertionLossDb) {
       requireValid(!route.gainDb, `${context}: 光传输不能同时设置增益和插损`);

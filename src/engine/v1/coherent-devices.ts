@@ -14,7 +14,7 @@ type Declaration = Parameters<typeof resolveEmpiricalValue>[1];
 const c = simulationConstants.speedOfLightMPerS;
 const zero: Light = { type: 'OPTICAL', reference: { plane: '未接光口（真空）' }, fields: [] };
 
-function channelLookup(ids: readonly string[]) {
+export function channelLookup(ids: readonly string[]) {
   const centers = ids.flatMap(id => {
     const channel = resolveOpticalChannel(id);
     return channel ? [{ id: channel.id, hz: channel.frequencyTHz ? channel.frequencyTHz * 1e12 : c / (channel.wavelengthNm * 1e-9) }] : [];

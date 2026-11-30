@@ -1,4 +1,4 @@
-import { autocorrelateLines, canonicalHz, finite, mergeLines, SpectrumError, spectrumResult, squaredMagnitude } from './discrete-fourier';
+import { autocorrelateLines, canonicalHz, finite, mergeLines, multiply, SpectrumError, spectrumResult, squaredMagnitude } from './discrete-fourier';
 import type { SpectrumLine } from './discrete-fourier';
 import { simulationFailure, simulationValue } from './simulation-physics';
 import type { SimulationReference, SimulationResult } from './simulation-physics';
@@ -8,7 +8,7 @@ export type OpticalField = {
   frequencyBasis?: 'optical-grid';
 };
 export type OpticalSignal = { reference: SimulationReference; fields?: readonly OpticalField[] };
-export type RfSignal = { reference: { plane: string; impedanceOhm: number }; lines?: readonly SpectrumLine[] };
+export type RfSignal = { reference: { plane: string; impedanceOhm: number }; lines?: readonly SpectrumLine[]; phaseModel?: string };
 
 function carrier(value: number) {
   if (finite(value) <= 0) throw new SpectrumError('outside-domain', '参考光载频须为正。');
@@ -79,20 +79,26 @@ export function opticalMeanPower(signal: OpticalSignal): SimulationResult<'W'> {
   return result.status === 'ok' ? simulationValue(meta, result.value) : simulationFailure(meta, result.status, result.reason);
 }
 
+/** Each coherent mode contributes its intensity spectrum; orthogonal modes add at the same electrical frequency. */
+export function sumModeBeats(modes: readonly (OpticalField & { responsivity?: number })[], maxProducts = 1_000_000) {
+  const seen = new Set<string>(), beats: SpectrumLine[] = [];
+  for (const mode of modes) {
+    if (seen.has(mode.polarization)) throw new SpectrumError('unsupported', '同偏振的多个光场没有共同相位参考，无法确定干涉频谱。');
+    seen.add(mode.polarization);
+    const lines = autocorrelateLines(mode.lines, maxProducts);
+    maxProducts -= mode.lines.length ** 2;
+    for (const line of lines) beats.push(mode.responsivity === undefined ? line :
+      { ...line, amplitude: multiply(line.amplitude,{re:mode.responsivity,im:0}) });
+  }
+  return mergeLines(beats);
+}
+
 /** Intensity Fourier coefficients in W at the optical reference plane, before receiver responsivity. */
 export function opticalBeatSpectrum(signal: OpticalSignal, maxProducts = 1_000_000) {
   return spectrumResult(() => {
     const reference = opticalReference(signal.reference);
     const groups = groupedFields(signal.fields);
-    const seen = new Set<string>(), beats: SpectrumLine[] = [];
-    for (const group of groups) {
-      if (seen.has(group.polarization)) throw new SpectrumError('unsupported', '同偏振的多个光场没有共同相位参考，无法确定干涉频谱。');
-      seen.add(group.polarization);
-      const lines = autocorrelateLines(group.lines, maxProducts);
-      maxProducts -= group.lines.length ** 2;
-      for (const line of lines) beats.push(line);
-    }
-    return { reference, unit: 'W' as const, method: 'intensity-autocorrelation', lines: mergeLines(beats) };
+    return { reference, unit: 'W' as const, method: 'intensity-autocorrelation', lines: sumModeBeats(groups,maxProducts) };
   });
 }
 

@@ -24,13 +24,15 @@ export function passiveTransimpedance(pd: Detector, detector: ResolvedInstance |
     : budgetValue('ohm', (mode === 'external50' ? 50 : 25) * 10 ** (response.value / 20));
 }
 
+export function activeLoadedResponse(pd: Detector, detector: ResolvedInstance | undefined, frequencyGHz?: number) {
+  const response = resolveEmpiricalValue('V/W', pd.loadedGain, { frequencyGHz }, detector);
+  return response.availability === 'available' ? response : unavailable('V/W', `已加载转换增益 C(f)：${response.reason}`, response.failure);
+}
+
 export function loadedResponse(pd: Detector, detector: ResolvedInstance | undefined, rho: BudgetMetric<'A/W'>,
   frequencyGHz?: number): BudgetMetric<'V/W'> {
   const mode = receiverMode(pd.receiver, detector);
-  if (mode === 'active50') {
-    const response = resolveEmpiricalValue('V/W', pd.loadedGain, { frequencyGHz }, detector);
-    return response.availability === 'available' ? response : unavailable('V/W', `已加载转换增益 C(f)：${response.reason}`, response.failure);
-  }
+  if (mode === 'active50') return activeLoadedResponse(pd,detector,frequencyGHz);
   if (mode !== 'external50' && mode !== 'parallel50') return unavailable('V/W', '请设置接收结构。');
   if (rho.availability === 'unavailable') return unavailable('V/W', `响应度：${rho.reason}`, rho.failure);
   const z = passiveTransimpedance(pd, detector, frequencyGHz);

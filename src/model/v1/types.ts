@@ -68,7 +68,8 @@ export const componentIconKeys = [
 ] as const;
 export type ComponentIconKey = typeof componentIconKeys[number];
 
-export const fieldModelIds = ['cw', 'rf-tones', 'rf-divider', 'attenuator', 'phase', 'delay', 'splitter', 'coupler', 'fiber', 'ring-all-pass', 'ring-add-drop'] as const;
+export const fieldModelIds = ['cw', 'rf-tones', 'rf-divider', 'attenuator', 'phase', 'delay', 'splitter', 'coupler', 'fiber',
+  'ring-all-pass', 'ring-add-drop', 'square-law-pd', 'linear-rf'] as const;
 export type FieldModelId = typeof fieldModelIds[number];
 
 export type ComponentDefinition = DefinitionIdentity & {
