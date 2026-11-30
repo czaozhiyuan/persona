@@ -1,7 +1,7 @@
 import type { SimulationFailureStatus } from './simulation-physics';
 
 export type Complex = { re: number; im: number };
-export type SpectrumLine = { frequencyHz: number; rawHz?: number; amplitude: Complex };
+export type SpectrumLine = { frequencyHz: number; rawHz?: number; frequencyBasis?: 'optical-grid'; amplitude: Complex };
 export type SpectrumResult<T> = { status: 'ok'; value: T } | { status: SimulationFailureStatus; reason: string };
 
 export class SpectrumError extends Error {
@@ -41,11 +41,13 @@ export function canonicalHz(hz: number, basis: 'signed' | 'optical' = 'signed'):
 class LineSum {
   private readonly bins = new Map<number, SpectrumLine & { rawHz: number }>();
 
-  put(raw: number, amplitude: Complex, frequencyHz = canonicalHz(raw)) {
+  put(raw: number, amplitude: Complex, frequencyHz = canonicalHz(raw), frequencyBasis?: SpectrumLine['frequencyBasis']) {
     const rawHz = finite(raw);
+    canonicalHz(frequencyHz);
     const prior = this.bins.get(frequencyHz);
+    const basis = frequencyBasis ?? prior?.frequencyBasis;
     this.bins.set(frequencyHz, { frequencyHz, rawHz: Math.min(prior?.rawHz ?? rawHz, rawHz) || 0,
-      amplitude: add(prior?.amplitude ?? { re: 0, im: 0 }, amplitude) });
+      ...(basis && { frequencyBasis: basis }), amplitude: add(prior?.amplitude ?? { re: 0, im: 0 }, amplitude) });
   }
 
   lines() {
@@ -54,31 +56,34 @@ class LineSum {
   }
 }
 
-export function mergeLines(lines: readonly SpectrumLine[], identity: 'raw' | 'realized' = 'raw') {
+/** Raw input terms acquire signed-frequency keys; previously realized lines keep their Fourier frequencies. */
+export function mergeLines(lines: readonly SpectrumLine[]) {
   const sum = new LineSum();
   for (const line of lines) {
-    const raw = line.rawHz ?? line.frequencyHz;
-    sum.put(raw, line.amplitude, identity === 'raw' ? canonicalHz(raw) : realizedHz(line));
+    sum.put(line.rawHz ?? line.frequencyHz, line.amplitude, realizedHz(line), line.frequencyBasis);
   }
   return sum.lines();
 }
 
 export function shiftLines(lines: readonly SpectrumLine[], shiftHz: number) {
-  canonicalHz(shiftHz);
+  const opticalShift = canonicalHz(shiftHz, 'optical');
   const sum = new LineSum();
-  for (const line of lines) sum.put((line.rawHz ?? line.frequencyHz) + shiftHz, line.amplitude);
+  for (const line of lines) {
+    const raw = (line.rawHz ?? line.frequencyHz) + shiftHz;
+    sum.put(raw, line.amplitude, line.frequencyBasis ? line.frequencyHz + opticalShift : canonicalHz(raw), line.frequencyBasis);
+  }
   return sum.lines();
 }
 
 /** Fourier coefficients of the conjugated time-domain signal. */
 export function conjugateLines(lines: readonly SpectrumLine[]) {
-  return mergeLines(lines.map(l => ({ frequencyHz: -realizedHz(l), rawHz: -(l.rawHz ?? l.frequencyHz), amplitude: conjugate(l.amplitude) })), 'realized');
+  return mergeLines(lines.map(l => ({ ...l, frequencyHz: -realizedHz(l), rawHz: -(l.rawHz ?? l.frequencyHz), amplitude: conjugate(l.amplitude) })));
 }
 
 function realizedHz(line: SpectrumLine) {
   // Converted optical fields can have a common fractional reference shift relative to the signed grid.
   const key = canonicalHz(line.frequencyHz);
-  return line.rawHz === undefined ? key : line.frequencyHz || 0;
+  return line.rawHz === undefined && !line.frequencyBasis ? key : line.frequencyHz || 0;
 }
 
 export function convolveLines(left: readonly SpectrumLine[], right: readonly SpectrumLine[], maxProducts = 1_000_000) {
@@ -88,7 +93,11 @@ export function convolveLines(left: readonly SpectrumLine[], right: readonly Spe
   if (count > maxProducts) throw new SpectrumError('numerical-failure', `离散卷积需要 ${count} 次乘积，预算为 ${maxProducts}。`);
   for (const lines of [left, right]) for (const line of lines) canonicalHz(line.rawHz ?? line.frequencyHz);
   for (const x of left) for (const y of right) {
-    sum.put((x.rawHz ?? x.frequencyHz) + (y.rawHz ?? y.frequencyHz), multiply(x.amplitude, y.amplitude));
+    const a = x.rawHz ?? x.frequencyHz, b = y.rawHz ?? y.frequencyHz, basis = x.frequencyBasis ?? y.frequencyBasis;
+    // Mixing an already realized field translates its physical grid by the other operand's offset.
+    const hz = basis ? (x.frequencyBasis ? x.frequencyHz : canonicalHz(a,'optical')) +
+      (y.frequencyBasis ? y.frequencyHz : canonicalHz(b,'optical')) : canonicalHz(a + b);
+    sum.put(a + b, multiply(x.amplitude, y.amplitude), hz, basis);
   }
   return sum.lines();
 }

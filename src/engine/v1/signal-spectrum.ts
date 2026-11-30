@@ -15,15 +15,29 @@ function carrier(value: number) {
   return value;
 }
 
+/** Resolve each term on the physical optical grid before coherent sums, order cuts or carrier changes. */
+export function opticalLineAtReference(field: OpticalField, targetHz = field.carrierHz) {
+  if (!field.polarization || field.coherenceId === '') throw new SpectrumError('missing', '需要偏振基标识及有效的相干参考标识。');
+  const from = carrier(field.carrierHz), target = carrier(targetHz);
+  const sourceOrigin = Math.trunc(from), targetOrigin = Math.trunc(target);
+  const targetFraction = target - targetOrigin;
+  return (line: SpectrumLine) => {
+    const raw = line.rawHz ?? line.frequencyHz;
+    const local = canonicalHz((field.frequencyBasis || line.frequencyBasis ? line.frequencyHz : raw) + (from - sourceOrigin), 'optical');
+    const bin = canonicalHz(local + (sourceOrigin - targetOrigin));
+    const frequencyHz = bin - targetFraction;
+    if (frequencyHz + targetFraction !== bin) throw new SpectrumError('outside-domain', '该参考载频下的双精度频偏无法保留光谱格点。');
+    return { frequencyHz, rawHz: finite(raw + (from - target)) || 0, frequencyBasis: 'optical-grid' as const, amplitude: line.amplitude };
+  };
+}
+
 function groupedFields(fields: OpticalSignal['fields'], carrierHz = fields?.[0]?.carrierHz): OpticalField[] {
   if (!fields) throw new SpectrumError('missing', '缺少光场输入。');
   if (carrierHz === undefined) return [];
   carrier(carrierHz);
-  const originHz = Math.trunc(carrierHz);
   const groups = new Map<string, { polarization: string; coherenceId?: string; lines: SpectrumLine[] }>();
   for (const [index, field] of fields.entries()) {
-    if (!field.polarization || field.coherenceId === '') throw new SpectrumError('missing', '需要偏振基标识及有效的相干参考标识。');
-    const from = carrier(field.carrierHz);
+    const realize = opticalLineAtReference(field, carrierHz);
     // An undeclared phase is local to this field, even when carrier and polarization coincide.
     const key = JSON.stringify([field.polarization, field.coherenceId ?? index]);
     let group = groups.get(key);
@@ -31,18 +45,10 @@ function groupedFields(fields: OpticalSignal['fields'], carrierHz = fields?.[0]?
       group = { polarization: field.polarization, ...(field.coherenceId && { coherenceId: field.coherenceId }), lines: [] };
       groups.set(key, group);
     }
-    const sourceOrigin = Math.trunc(from);
-    for (const line of field.lines) {
-      const raw = line.rawHz ?? line.frequencyHz;
-      // Resolve input bins near the source before translating them across a potentially large carrier difference.
-      const local = canonicalHz((field.frequencyBasis ? line.frequencyHz : raw) + (from - sourceOrigin), 'optical');
-      group.lines.push({ frequencyHz: local + (sourceOrigin - originHz), rawHz: raw + (from - originHz), amplitude: line.amplitude });
-    }
+    for (const line of field.lines) group.lines.push(realize(line));
   }
-  // Merge on a carrier-independent lattice, then express both offsets at the exact requested reference.
-  const residual = carrierHz - originHz;
   return [...groups.values()].map(group => ({ ...group, carrierHz, frequencyBasis: 'optical-grid' as const,
-    lines: mergeLines(group.lines, 'realized').map(l => ({ ...l, frequencyHz: l.frequencyHz - residual, rawHz: l.rawHz - residual })) }))
+    lines: mergeLines(group.lines) }))
     .filter(group => group.lines.length);
 }
 

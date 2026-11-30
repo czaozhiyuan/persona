@@ -4,7 +4,7 @@ import { canonicalHz, conjugateLines, convolveLines, frequencyStepHz, mergeLines
 import type { SpectrumResult } from '../../src/engine/v1/discrete-fourier';
 import { combineOpticalFields, opticalBeatSpectrum, opticalMeanPower, rfStatistics } from '../../src/engine/v1/signal-spectrum';
 import type { OpticalField } from '../../src/engine/v1/signal-spectrum';
-import { limitOpticalSidebands } from '../../src/engine/v1/spectrum-limits';
+import { limitOpticalSidebands, type SidebandTerm } from '../../src/engine/v1/spectrum-limits';
 
 const reference = { plane: 'test output', impedanceOhm: 50 };
 const carrierHz = 193e12;
@@ -16,6 +16,8 @@ function ok<T>(result: SpectrumResult<T> | { status: 'log-zero' }): T {
 }
 const field = (lines: OpticalField['lines'], coherenceId?: string, polarization = 'x'): OpticalField =>
   ({ carrierHz, polarization, coherenceId, lines });
+const sidebandField = (lines: readonly SidebandTerm[], from = carrierHz) =>
+  ({ carrierHz: from, polarization: 'x', coherenceId: 'laser', lines });
 
 test('signed additive frequency keys merge arithmetic aliases, preserve narrow offsets and raw Hz', () => {
   const calculated = (0.1 + 0.2) * 1e9;
@@ -137,7 +139,7 @@ test('the intensity of a realized optical field agrees with its waveform and mea
 test('cos⁴ modulated optical field converges with order and solve bandwidth; null uses absolute error', () => {
   // cos⁴(π f t) = 3/8 + (1/2)cos(2π f t) + (1/8)cos(4π f t).
   const f = 1e6;
-  const terms = [1/16,1/4,3/8,1/4,1/16].map((c,i)=>({...line((i-2)*f,c),order:i-2}));
+  const terms = sidebandField([1/16,1/4,3/8,1/4,1/16].map((c,i)=>({...line((i-2)*f,c),order:i-2})));
   const limits = {maxOrder:1,maxAbsOffsetHz:f,maxLines:5,absoluteErrorPowerW:1e-12};
   const small = ok(limitOpticalSidebands(terms,limits,0));
   assert.equal(small.convergence,'target-not-met'); close(small.discardedPowerW,1/128);
@@ -153,9 +155,58 @@ test('cos⁴ modulated optical field converges with order and solve bandwidth; n
   assert.equal(capped.lineLimitDropped,4); assert.equal(capped.convergence,'target-not-met');
   close(capped.discardedPowerW,17/128);
   const cancelOrders = [{...line(f,3),order:4},{...line(f,-3),order:-3}];
-  const cancelled = ok(limitOpticalSidebands(cancelOrders,limits,0));
+  const cancelled = ok(limitOpticalSidebands(sidebandField(cancelOrders),limits,0));
   close(cancelled.discardedPowerW,0); assert.deepEqual(cancelled.droppedOrders,[-3,4]);
   const outside = field([line(100*f,1),line(101*f,2)]);
   const inDisplay = ok(opticalBeatSpectrum({fields:[outside],reference})).lines.filter(l=>Math.abs(l.frequencyHz)<=f);
   assert.deepEqual(inDisplay.map(l=>l.amplitude.re),[2,5,2]);
+});
+
+test('optical limiting preserves the mode and reports its coherent residual at its carrier', () => {
+  for (const [from, f1, f2] of [[193e12,-1000000.0078125,-1000000.009],
+    [20e12 + 1/256,1000000.003,1000000.006]]) {
+    const terms = [{...line(f1,1),order:1},{...line(f2,-1),order:1}];
+    const mode = sidebandField(terms,from);
+    const signal = {reference,fields:[mode]};
+    const limits = {maxOrder:10,maxAbsOffsetHz:1e8,maxLines:100,absoluteErrorPowerW:0};
+    const full = ok(limitOpticalSidebands(mode,limits,0));
+    const originalPower = ok(opticalMeanPower(signal));
+    assert.equal(originalPower,2);
+    const roundtrip: OpticalField = JSON.parse(JSON.stringify(full));
+    assert.equal(roundtrip.carrierHz,from); assert.equal(roundtrip.coherenceId,'laser');
+    assert.equal(roundtrip.frequencyBasis,'optical-grid'); assert.equal(roundtrip.polarization,'x');
+    const kept = {reference,fields:[roundtrip]};
+    assert.equal(full.lines.length,2); assert.equal(full.discardedPowerW,0); assert.equal(full.errorBoundW,0);
+    assert.deepEqual(mergeLines(roundtrip.lines),full.lines);
+    assert.deepEqual(shiftLines(roundtrip.lines,0),full.lines);
+    assert.deepEqual(convolveLines(roundtrip.lines,[line(0,1)]),full.lines);
+    assert.equal(ok(opticalMeanPower(kept)),originalPower);
+    const beat = ok(opticalBeatSpectrum(signal)), keptBeat = ok(opticalBeatSpectrum(kept));
+    assert.deepEqual(keptBeat,beat);
+    assert.deepEqual(beat.lines.map(l=>[l.frequencyHz,l.amplitude.re]),[[-1/64,-1],[0,2],[1/64,-1]]);
+    for (const cut of [{maxOrder:0},{maxAbsOffsetHz:0},{maxLines:0}]) {
+      const dropped = ok(limitOpticalSidebands(mode,{...limits,...cut},0));
+      assert.equal(dropped.lines.length,0); assert.equal(dropped.discardedPowerW,originalPower);
+      assert.equal(dropped.errorBoundW,originalPower); assert.equal(dropped.convergence,'target-not-met');
+    }
+    const partial = ok(limitOpticalSidebands(mode,{...limits,maxLines:1},0));
+    assert.equal(partial.lineLimitDropped,1); assert.equal(partial.discardedPowerW,1);
+    assert.equal(ok(opticalMeanPower({reference,fields:[partial]})),1);
+    const taggedAgain = {...roundtrip,lines:roundtrip.lines.map(l=>({...l,order:0}))};
+    assert.deepEqual(ok(limitOpticalSidebands(taggedAgain,limits,0)).lines,full.lines);
+    const rebased = ok(combineOpticalFields(signal,from - 1e9)).fields[0];
+    const shiftedMode = {...rebased, lines:rebased.lines.map(l=>({...l,order:0}))};
+    const rechecked = ok(limitOpticalSidebands(shiftedMode,{...limits,maxAbsOffsetHz:2e9},0));
+    assert.deepEqual(rechecked.lines,rebased.lines);
+    assert.deepEqual(ok(opticalBeatSpectrum({reference,fields:[rechecked]})),beat);
+
+    // One order cut and one bandwidth cut remove opposite contributions in the same physical bin.
+    const mixed = sidebandField([...terms,{...line(f2,1),order:2}],from);
+    const edge = (Math.abs(full.lines[0].frequencyHz) + Math.abs(full.lines[1].frequencyHz)) / 2;
+    const residual = ok(limitOpticalSidebands(mixed,{...limits,maxOrder:1,maxAbsOffsetHz:edge},0));
+    assert.deepEqual(residual.droppedOrders,[2]); assert.equal(residual.bandwidthDropped,1);
+    assert.equal(residual.discardedPowerW,0); assert.equal(residual.convergence,'converged');
+    assert.deepEqual(ok(opticalBeatSpectrum({reference,fields:[residual]})),
+      ok(opticalBeatSpectrum({reference,fields:[mixed]})));
+  }
 });
