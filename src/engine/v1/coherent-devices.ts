@@ -1,7 +1,7 @@
 import type { FieldModelId } from '../../model/v1/types';
 import type { NumericUnit } from '../../model/v1/parameters';
 import { resolveOpticalChannel, type OpticalChannelId } from '../../model/v1/channels';
-import { canonicalHz, finite, mergeLines, multiply, SpectrumError, type Complex, type SpectrumLine } from './discrete-fourier';
+import { canonicalHz, finite, frequencyStepHz, mergeLines, multiply, SpectrumError, type Complex, type SpectrumLine } from './discrete-fourier';
 import { resolveEmpiricalValue } from './empirical-value';
 import { combineOpticalFields, opticalLineAtReference, type OpticalField } from './signal-spectrum';
 import { simulationConstants } from './simulation-physics';
@@ -13,13 +13,25 @@ type Declaration = Parameters<typeof resolveEmpiricalValue>[1];
 const c = simulationConstants.speedOfLightMPerS;
 const zero: Light = { type: 'OPTICAL', reference: { plane: '未接光口（真空）' }, fields: [] };
 
-function quantity({ instance }: Context, unit: NumericUnit, ref: Declaration, carrierHz?: number) {
-  const value = ref?.kind === 'parameter' ? instance.parameters.get(ref.parameterId)?.value : ref;
-  let channelId: OpticalChannelId | undefined;
-  if (value && typeof value !== 'string' && value.kind === 'channelTable' && carrierHz) {
-    channelId = Object.keys(value.values).map(resolveOpticalChannel).find(ch =>
-      ch && Math.abs((ch.frequencyTHz ? ch.frequencyTHz * 1e12 : c / (ch.wavelengthNm * 1e-9)) - carrierHz) < 1)?.id;
-  }
+function channelLookup(ids: readonly string[]) {
+  const centers = ids.flatMap(id => {
+    const channel = resolveOpticalChannel(id);
+    return channel ? [{ id: channel.id, hz: channel.frequencyTHz ? channel.frequencyTHz * 1e12 : c / (channel.wavelengthNm * 1e-9) }] : [];
+  }).sort((a,b) => a.hz - b.hz);
+  return (hz: number) => {
+    // Allow the realized Fourier grid and floating-point rounding at an optical carrier.
+    const tolerance = frequencyStepHz / 2 + 2 * Number.EPSILON * hz;
+    let low = 0, high = centers.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (centers[mid].hz < hz - tolerance) low = mid + 1;
+      else high = mid;
+    }
+    const center = centers[low];
+    return center && Math.abs(center.hz - hz) <= tolerance ? center.id : undefined;
+  };
+}
+function quantity({ instance }: Context, unit: NumericUnit, ref: Declaration, channelId?: OpticalChannelId) {
   if (ref?.kind === 'parameter') {
     const definition = instance.definition.parameters?.find(p => p.id === ref.parameterId);
     if (definition && (definition.kind !== 'numeric' || definition.unit !== unit))
@@ -28,6 +40,19 @@ function quantity({ instance }: Context, unit: NumericUnit, ref: Declaration, ca
   const metric = resolveEmpiricalValue(unit, ref, { channelId }, instance);
   if (metric.availability !== 'available') throw new SpectrumError(metric.failure ?? 'missing', metric.reason);
   return metric.value;
+}
+function opticalResponse(ctx: Context, unit: 'dBm' | 'dB', ref: Declaration) {
+  const value = ref?.kind === 'parameter' ? ctx.instance.parameters.get(ref.parameterId)?.value : ref;
+  if (value && typeof value !== 'string' && value.kind === 'channelTable') {
+    const lookup = channelLookup(Object.keys(value.values));
+    return (hz: number) => {
+      const channel = lookup(hz);
+      if (!channel) throw new SpectrumError('missing', '通道表未包含实际光频率 ' + hz + ' Hz 对应的通道值。');
+      return quantity(ctx,unit,ref,channel);
+    };
+  }
+  const fixed = quantity(ctx,unit,ref);
+  return () => fixed;
 }
 function scalar(ctx: Context, id: string, unit: NumericUnit) {
   return quantity(ctx, unit, { kind: 'parameter', parameterId: id });
@@ -65,7 +90,9 @@ function source(ctx: Context) {
   const lambda = positive(scalar(ctx,'wavelength','nm'), '参考波长') * 1e-9;
   const carrierHz = c / lambda;
   const port = ctx.instance.definition.ports.find(p => p.id === 'OPT_OUT');
-  const power = quantity(ctx, 'dBm', port?.opticalEmitter?.powerDbm, carrierHz);
+  if (port?.channelIds && !channelLookup(port.channelIds)(carrierHz))
+    throw new SpectrumError('outside-domain', 'CW 载频 ' + carrierHz + ' Hz 不属于输出端口声明的通道 ' + port.channelIds.join('、') + '。', port.id);
+  const power = opticalResponse(ctx, 'dBm', port?.opticalEmitter?.powerDbm)(carrierHz);
   const group = scalar(ctx, 'coherenceGroup','ratio');
   if (group < 0 || !Number.isSafeInteger(group)) throw new SpectrumError('outside-domain', '相干组须为非负整数。');
   const amplitude = multiply({ re: 10 ** ((power - 30) / 20), im: 0 }, phasor(scalar(ctx,'phase','deg') / 360));
@@ -128,11 +155,12 @@ function propagate(ctx: Context, kind: 'phase' | 'delay' | 'attenuator' | 'fiber
   const delayS = (kind === 'delay' ? scalar(ctx,'delay','ps') : fiber ? scalar(ctx,'groupDelay','ps') : 0) * 1e-12;
   if (delayS < 0 || lengthM < 0) throw new SpectrumError('outside-domain', '物理长度与群延时须非负。');
   const phaseTurns = kind === 'phase' ? scalar(ctx,'phase','deg') / 360 : fiber ? -scalar(ctx,'carrierPhase','deg') / 360 : 0;
+  const gain = route.gainDb ? opticalResponse(ctx,'dB',route.gainDb) : () => 0;
+  const loss = route.insertionLossDb ? opticalResponse(ctx,'dB',route.insertionLossDb) : () => 0;
   const fields = input(ctx,'OPT_IN').map(field => {
-    const gain = route.gainDb ? quantity(ctx,'dB',route.gainDb,field.carrierHz) : 0;
-    const loss = route.insertionLossDb ? quantity(ctx,'dB',route.insertionLossDb,field.carrierHz) : 0;
-    const magnitude = lossFactor(loss - gain);
     const lines = field.lines.map(opticalLineAtReference(field)).map(line => {
+      const absoluteHz = field.carrierHz + line.frequencyHz;
+      const magnitude = lossFactor(loss(absoluteHz) - gain(absoluteHz));
       const detuning = fiber ? (field.carrierHz - f0) + line.frequencyHz : line.frequencyHz;
       const carrierTurns = kind === 'delay' ? -(field.carrierHz * delayS) % 1 : 0;
       const turns = phaseTurns + carrierTurns - (detuning * delayS) % 1 - (Math.PI * beta2L * detuning ** 2) % 1;

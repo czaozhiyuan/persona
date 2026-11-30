@@ -127,3 +127,46 @@ test('linear fiber preserves sideband power and DSB fading appears in the detect
     near(normalized,offsets.length===3 ? Math.cos(Math.PI*16e-6*lambda**2*10000*hz**2/299792458)**2 : 1);
   }
 });
+
+function wdmPair(reverse: boolean, secondNm = 1351, restrict = false): Project {
+  const base = project([inst('s1','laser',{power:0,wavelength:1311,coherenceGroup:1}),
+    inst('s2','laser',{power:0,wavelength:secondNm,coherenceGroup:1}), inst('join','field-coupler'),inst('a','optical-attenuator')],
+    [wire('1','s1','OPT_OUT','join',reverse ? 'IN_B' : 'IN_A'), wire('2','s2','OPT_OUT','join',reverse ? 'IN_A' : 'IN_B'),
+      wire('3','join','OUT_A','a','OPT_IN')]);
+  return parseProjectJson(serializeProjectJson({ ...base, componentDefinitions: base.componentDefinitions.map(d => {
+    if (d.fieldModel === 'attenuator') return { ...d, parameters: d.parameters!.map(p => p.kind === 'numeric' && p.id === 'gain' ?
+      { ...p, valueKind: 'opticalValue' as const } : p) };
+    if (d.fieldModel === 'cw' && restrict) return { ...d, ports: d.ports.map(p => p.id === 'OPT_OUT' ? { ...p,channelIds:['CWDM_1311' as const] } : p) };
+    return d;
+  }), instanceSettings: [{ instancePath: ['a'], parameterOverrides: { gain: { kind: 'channelTable', values: {CWDM_1311:0,CWDM_1351:-20} } } }] }));
+}
+const wdmObservations = [ep('s1','OPT_OUT'),ep('s2','OPT_OUT'),ep('join','OUT_A'),ep('a','OPT_OUT')];
+test('channel-table attenuation uses each physical line after a coherent merge in either arm order', () => {
+  for (const reverse of [false,true]) {
+    const result = runSpectrumGraph(wdmPair(reverse), { sources: [], observations: wdmObservations });
+    assert.deepEqual(result.diagnostics, []);
+    for (const [id, port, expected] of [['join','OUT_A',[.0005,.0005]],['a','OPT_OUT',[.0005,.000005]]] as const) {
+      const [field] = light(result,id,port).fields!;
+      assert.equal(field.lines.length,2);
+      for (const [i,nm] of [1311,1351].entries()) {
+        const line = field.lines.find(l => Math.abs(field.carrierHz + l.frequencyHz - 299792458/(nm*1e-9)) < 1)!;
+        near(line.amplitude.re**2 + line.amplitude.im**2,expected[i]);
+      }
+    }
+    near(power(result,'a','OPT_OUT'),.000505);
+  }
+  const unmapped = runSpectrumGraph(wdmPair(false,1331), { sources: [], observations: wdmObservations });
+  assert.ok(unmapped.diagnostics.some(d => d.instancePath[0] === 'a' && d.status === 'missing' && /通道/.test(d.reason)));
+  assert.ok(!unmapped.observations.some(o => o.endpoint.instancePath[0] === 'a'));
+  near(power(unmapped,'join','OUT_A'),.001);
+});
+test('CW output validates its declared channel while unrestricted sources may use a custom wavelength', () => {
+  const restricted = runSpectrumGraph(wdmPair(false,1351,true), { sources: [], observations: wdmObservations });
+  assert.ok(restricted.diagnostics.some(d => d.instancePath[0] === 's2' && d.portId === 'OPT_OUT' &&
+    d.status === 'outside-domain' && /1311/.test(d.reason)));
+  assert.ok(!restricted.observations.some(o => o.endpoint.instancePath[0] === 's2'));
+  near(power(restricted,'s1','OPT_OUT'),.001);
+  const free = runSpectrumGraph(project([inst('cw','laser',{wavelength:1347.25,power:0})],[]), {sources:[],observations:[ep('cw','OPT_OUT')]});
+  assert.deepEqual(free.diagnostics,[]);
+  near(light(free,'cw','OPT_OUT').fields![0].carrierHz,299792458/(1347.25*1e-9),.1);
+});

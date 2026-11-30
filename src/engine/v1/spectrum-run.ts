@@ -107,7 +107,8 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
         } catch (error) {
           if (error instanceof LineBudgetExceeded) throw error;
           node.invalid = true;
-          diagnostics.push({instancePath:instance.instancePath,status:error instanceof SpectrumError ? error.status : 'numerical-failure',
+          diagnostics.push({instancePath:instance.instancePath, ...(error instanceof SpectrumError && error.portId && { portId: error.portId }),
+            status:error instanceof SpectrumError ? error.status : 'numerical-failure',
             reason:error instanceof Error ? error.message : String(error)});
         }
       }
