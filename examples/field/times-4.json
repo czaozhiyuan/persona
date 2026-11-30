@@ -1,0 +1,1439 @@
+{
+  "format": "persona-project",
+  "schemaVersion": 2,
+  "project": {
+    "id": "times-4",
+    "name": "4 倍频 · PM 与双微环选边带",
+    "rootModuleDefinitionId": "root",
+    "componentDefinitions": [
+      {
+        "kind": "component",
+        "id": "library-laser",
+        "iconKey": "laser",
+        "name": "激光器",
+        "fieldModel": "cw",
+        "parameters": [
+          {
+            "id": "power",
+            "name": "信号光输出功率",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "opticalValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 16
+            }
+          },
+          {
+            "id": "rin",
+            "name": "光源单边 RIN",
+            "unit": "dB/Hz",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true
+          },
+          {
+            "id": "wavelength",
+            "name": "参考波长 λ₀",
+            "unit": "nm",
+            "range": {
+              "min": 5e-324
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1550
+            }
+          },
+          {
+            "id": "phase",
+            "name": "光场初相",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          },
+          {
+            "id": "coherenceGroup",
+            "name": "相干参考组（0 为本源独立）",
+            "unit": "ratio",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ],
+        "ports": [
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "opticalEmitter": {
+              "powerDbm": {
+                "kind": "parameter",
+                "parameterId": "power"
+              },
+              "rinDbHz": {
+                "kind": "parameter",
+                "parameterId": "rin"
+              }
+            }
+          },
+          {
+            "id": "DC_IN",
+            "type": "DC_POWER",
+            "direction": "in",
+            "inputVoltageV": {
+              "kind": "fixed",
+              "value": 5
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "library-splitter",
+        "iconKey": "splitter",
+        "name": "光分路器（1×2）",
+        "fieldModel": "splitter",
+        "ports": [
+          {
+            "id": "OPT_IN",
+            "name": "公共口",
+            "type": "OPTICAL",
+            "direction": "bidirectional"
+          },
+          {
+            "id": "OPT_OUT_1",
+            "name": "支路 1",
+            "type": "OPTICAL",
+            "direction": "bidirectional"
+          },
+          {
+            "id": "OPT_OUT_2",
+            "name": "支路 2",
+            "type": "OPTICAL",
+            "direction": "bidirectional"
+          }
+        ],
+        "parameters": [
+          {
+            "id": "firstPercent",
+            "name": "支路 1 分光比",
+            "unit": "%",
+            "range": {
+              "min": 0,
+              "max": 100
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 50
+            }
+          },
+          {
+            "id": "loss",
+            "name": "额外插损",
+            "unit": "dB",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "splitter",
+            "fromPortId": "OPT_IN",
+            "toPortId": "OPT_OUT_1",
+            "secondPortId": "OPT_OUT_2",
+            "firstPercent": {
+              "kind": "parameter",
+              "parameterId": "firstPercent"
+            },
+            "excessLossDb": {
+              "kind": "parameter",
+              "parameterId": "loss"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "library-field-coupler",
+        "name": "定向耦合器（2×2）",
+        "fieldModel": "coupler",
+        "ports": [
+          {
+            "id": "IN_A",
+            "name": "输入 A",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "IN_B",
+            "name": "输入 B",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "OUT_A",
+            "name": "直通 A / 交叉 B (+j)",
+            "type": "OPTICAL",
+            "direction": "out"
+          },
+          {
+            "id": "OUT_B",
+            "name": "交叉 A (+j) / 直通 B",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "parameters": [
+          {
+            "id": "firstPercent",
+            "name": "直通功率比例",
+            "unit": "%",
+            "range": {
+              "min": 0,
+              "max": 100
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 50
+            }
+          },
+          {
+            "id": "excessLoss",
+            "name": "额外插损",
+            "unit": "dB",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "library-ring-add-drop",
+        "name": "上下路微环",
+        "fieldModel": "ring-add-drop",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入 IN",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "THROUGH",
+            "name": "直通 THROUGH",
+            "type": "OPTICAL",
+            "direction": "out"
+          },
+          {
+            "id": "ADD",
+            "name": "上路 ADD",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "DROP",
+            "name": "下路 DROP",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "parameters": [
+          {
+            "id": "wavelength",
+            "name": "参考谐振波长 λ₀",
+            "unit": "nm",
+            "range": {
+              "min": 5e-324
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1550
+            }
+          },
+          {
+            "id": "fsr",
+            "name": "局部自由光谱范围 FSR",
+            "unit": "GHz",
+            "range": {
+              "min": 5e-324
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 100
+            }
+          },
+          {
+            "id": "tuning",
+            "name": "静态谐振频移",
+            "unit": "GHz",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          },
+          {
+            "id": "r1",
+            "name": "输入耦合器场自耦系数 r₁",
+            "unit": "ratio",
+            "range": {
+              "min": 0,
+              "max": 1
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0.98
+            }
+          },
+          {
+            "id": "a",
+            "name": "单圈场透射率 a",
+            "unit": "ratio",
+            "range": {
+              "min": 0,
+              "max": 1
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0.98
+            }
+          },
+          {
+            "id": "r2",
+            "name": "上下路耦合器场自耦系数 r₂",
+            "unit": "ratio",
+            "range": {
+              "min": 0,
+              "max": 1
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0.98
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "library-optical-phase",
+        "name": "光相移器",
+        "fieldModel": "phase",
+        "ports": [
+          {
+            "id": "OPT_IN",
+            "name": "光输入",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "parameters": [
+          {
+            "id": "phase",
+            "name": "场相移",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "optical",
+            "fromPortId": "OPT_IN",
+            "toPortId": "OPT_OUT",
+            "insertionLossDb": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "library-rf-tones",
+        "name": "加载 RF 音调源",
+        "fieldModel": "rf-tones",
+        "ports": [
+          {
+            "id": "RF_OUT",
+            "name": "加载 RF 输出",
+            "type": "RF",
+            "direction": "out"
+          }
+        ],
+        "parameters": [
+          {
+            "id": "impedance",
+            "name": "加载参考阻抗",
+            "unit": "ohm",
+            "range": {
+              "min": 5e-324
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 50
+            }
+          },
+          {
+            "id": "tone1Frequency",
+            "name": "音调 1 频率",
+            "unit": "GHz",
+            "range": {
+              "min": 5e-324
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1
+            }
+          },
+          {
+            "id": "tone1Power",
+            "name": "音调 1 加载功率",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          },
+          {
+            "id": "tone1Phase",
+            "name": "音调 1 初相",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "library-pm",
+        "name": "相位调制器（PM）",
+        "fieldModel": "pm",
+        "ports": [
+          {
+            "id": "OPT_IN",
+            "name": "光输入",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          },
+          {
+            "id": "RF_IN",
+            "name": "射频驱动",
+            "type": "RF",
+            "direction": "in"
+          }
+        ],
+        "parameters": [
+          {
+            "id": "intrinsicLoss",
+            "name": "最大透过状态光插损",
+            "unit": "dB",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "opticalValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            }
+          },
+          {
+            "id": "vPi",
+            "name": "单臂半波电压 Vπ",
+            "unit": "V",
+            "range": {
+              "min": 5e-324
+            },
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 5
+            }
+          },
+          {
+            "id": "biasDeg",
+            "name": "静态相位",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          },
+          {
+            "id": "impedance",
+            "name": "RF_IN 加载参考阻抗",
+            "unit": "ohm",
+            "range": {
+              "min": 5e-324
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 50
+            }
+          },
+          {
+            "id": "response1",
+            "name": "臂 1 电驱幅频响应",
+            "unit": "dB",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          },
+          {
+            "id": "phase1",
+            "name": "臂 1 电驱相频响应",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          },
+          {
+            "id": "sidebandOrder",
+            "name": "最大调制展开阶数",
+            "unit": "ratio",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 16
+            }
+          },
+          {
+            "id": "fieldBandwidth",
+            "name": "内部求解半带宽",
+            "unit": "GHz",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1000
+            }
+          },
+          {
+            "id": "fieldLines",
+            "name": "每个模式最大谱线数",
+            "unit": "ratio",
+            "range": {
+              "min": 1
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 8192
+            }
+          },
+          {
+            "id": "fieldError",
+            "name": "场残差功率上限",
+            "unit": "W",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1e-12
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "library-pd",
+        "iconKey": "photodiode",
+        "name": "光电探测器（PD）",
+        "fieldModel": "square-law-pd",
+        "ports": [
+          {
+            "id": "OPT_IN",
+            "name": "光输入",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "RF_OUT",
+            "name": "射频输出",
+            "type": "RF",
+            "direction": "out"
+          },
+          {
+            "id": "DC_IN",
+            "type": "DC_POWER",
+            "direction": "in",
+            "inputVoltageV": {
+              "kind": "fixed",
+              "value": 5
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "receiver",
+            "name": "外接 50 Ω 时的接收结构",
+            "kind": "enum",
+            "options": [
+              "external50",
+              "parallel50",
+              "active50"
+            ],
+            "overridable": true,
+            "defaultValue": "external50"
+          },
+          {
+            "id": "responsivity",
+            "name": "响应度",
+            "unit": "A/W",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "opticalValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0.8
+            }
+          },
+          {
+            "id": "response",
+            "name": "无源 PD 归一化幅频响应（缺省平坦）",
+            "unit": "dB",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0
+            }
+          },
+          {
+            "id": "loadedGain",
+            "name": "有源接收机加载转换增益",
+            "unit": "V/W",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true
+          },
+          {
+            "id": "rfPhase",
+            "name": "正频率传输相位（展开角度，缺省零相位）",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true
+          },
+          {
+            "id": "darkCurrent",
+            "name": "PD 暗电流",
+            "unit": "A",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true
+          },
+          {
+            "id": "terminationK",
+            "name": "内部终端温度",
+            "unit": "K",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true
+          },
+          {
+            "id": "addedNoise",
+            "name": "加载输出附加 PSD",
+            "unit": "W/Hz",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true
+          },
+          {
+            "id": "noiseZ",
+            "name": "已加载噪声跨阻",
+            "unit": "ohm",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "oe",
+            "fromPortId": "OPT_IN",
+            "toPortId": "RF_OUT",
+            "receiver": {
+              "kind": "parameter",
+              "parameterId": "receiver"
+            },
+            "responsivity": {
+              "kind": "parameter",
+              "parameterId": "responsivity"
+            },
+            "responseDb": {
+              "kind": "parameter",
+              "parameterId": "response"
+            },
+            "loadedGain": {
+              "kind": "parameter",
+              "parameterId": "loadedGain"
+            },
+            "phaseDeg": {
+              "kind": "parameter",
+              "parameterId": "rfPhase"
+            },
+            "darkCurrent": {
+              "kind": "parameter",
+              "parameterId": "darkCurrent"
+            },
+            "terminationK": {
+              "kind": "parameter",
+              "parameterId": "terminationK"
+            },
+            "addedNoisePsd": {
+              "kind": "parameter",
+              "parameterId": "addedNoise"
+            },
+            "noiseTransimpedance": {
+              "kind": "parameter",
+              "parameterId": "noiseZ"
+            }
+          }
+        ]
+      }
+    ],
+    "moduleDefinitions": [
+      {
+        "kind": "module",
+        "id": "root",
+        "name": "4 倍频 · PM 与双微环选边带",
+        "ports": [],
+        "instances": [
+          {
+            "id": "cw",
+            "name": "1550 nm CW",
+            "definitionId": "library-laser",
+            "parameterOverrides": {
+              "power": {
+                "kind": "fixed",
+                "value": 0
+              }
+            }
+          },
+          {
+            "id": "rf",
+            "name": "1 GHz · 加载输入",
+            "definitionId": "library-rf-tones",
+            "parameterOverrides": {
+              "tone1Frequency": {
+                "kind": "fixed",
+                "value": 1
+              },
+              "tone1Power": {
+                "kind": "fixed",
+                "value": 21.64062746706982
+              },
+              "tone1Phase": {
+                "kind": "fixed",
+                "value": 17
+              },
+              "impedance": {
+                "kind": "fixed",
+                "value": 50
+              }
+            }
+          },
+          {
+            "id": "mod",
+            "name": "相位调制器",
+            "definitionId": "library-pm",
+            "parameterOverrides": {
+              "vPi": {
+                "kind": "fixed",
+                "value": 5
+              },
+              "biasDeg": {
+                "kind": "fixed",
+                "value": 0
+              },
+              "intrinsicLoss": {
+                "kind": "fixed",
+                "value": 0
+              },
+              "sidebandOrder": {
+                "kind": "fixed",
+                "value": 40
+              },
+              "fieldBandwidth": {
+                "kind": "fixed",
+                "value": 60
+              }
+            }
+          },
+          {
+            "id": "pd",
+            "name": "PD · pd",
+            "definitionId": "library-pd",
+            "parameterOverrides": {
+              "responsivity": {
+                "kind": "fixed",
+                "value": 0.7
+              },
+              "receiver": "parallel50"
+            }
+          },
+          {
+            "id": "filter",
+            "name": "双环滤波与合光",
+            "definitionId": "filter-pair",
+            "parameterOverrides": {
+              "branchPhase": {
+                "kind": "fixed",
+                "value": 37
+              }
+            }
+          }
+        ],
+        "connections": [
+          {
+            "id": "w1",
+            "from": {
+              "instanceId": "cw",
+              "portId": "OPT_OUT"
+            },
+            "to": {
+              "instanceId": "mod",
+              "portId": "OPT_IN"
+            }
+          },
+          {
+            "id": "w2",
+            "from": {
+              "instanceId": "rf",
+              "portId": "RF_OUT"
+            },
+            "to": {
+              "instanceId": "mod",
+              "portId": "RF_IN"
+            }
+          },
+          {
+            "id": "w3",
+            "from": {
+              "instanceId": "mod",
+              "portId": "OPT_OUT"
+            },
+            "to": {
+              "instanceId": "filter",
+              "portId": "IN"
+            }
+          },
+          {
+            "id": "w9",
+            "from": {
+              "instanceId": "filter",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "pd",
+              "portId": "OPT_IN"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "filter-pair",
+        "name": "双微环相干选边带",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "光输入",
+            "type": "OPTICAL",
+            "direction": "in"
+          },
+          {
+            "id": "OUT",
+            "name": "合光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "parameters": [
+          {
+            "id": "branchPhase",
+            "name": "下支路相移",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 37
+            }
+          }
+        ],
+        "parameterMappings": [
+          {
+            "parameterId": "branchPhase",
+            "target": {
+              "instanceId": "phase",
+              "parameterId": "phase"
+            }
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "IN",
+            "target": {
+              "instanceId": "split",
+              "portId": "OPT_IN"
+            }
+          },
+          {
+            "portId": "OUT",
+            "target": {
+              "instanceId": "combine",
+              "portId": "OUT_A"
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "split",
+            "name": "50:50 分光",
+            "definitionId": "library-splitter",
+            "parameterOverrides": {}
+          },
+          {
+            "id": "upper",
+            "name": "选取 +2 GHz 光边带",
+            "definitionId": "library-ring-add-drop",
+            "parameterOverrides": {
+              "a": {
+                "kind": "fixed",
+                "value": 1
+              },
+              "r1": {
+                "kind": "fixed",
+                "value": 0.9998
+              },
+              "r2": {
+                "kind": "fixed",
+                "value": 0.9998
+              },
+              "fsr": {
+                "kind": "fixed",
+                "value": 100
+              },
+              "tuning": {
+                "kind": "fixed",
+                "value": 2
+              }
+            }
+          },
+          {
+            "id": "lower",
+            "name": "选取 -2 GHz 光边带",
+            "definitionId": "library-ring-add-drop",
+            "parameterOverrides": {
+              "a": {
+                "kind": "fixed",
+                "value": 1
+              },
+              "r1": {
+                "kind": "fixed",
+                "value": 0.9998
+              },
+              "r2": {
+                "kind": "fixed",
+                "value": 0.9998
+              },
+              "fsr": {
+                "kind": "fixed",
+                "value": 100
+              },
+              "tuning": {
+                "kind": "fixed",
+                "value": -2
+              }
+            }
+          },
+          {
+            "id": "phase",
+            "name": "下支路相移 37°",
+            "definitionId": "library-optical-phase",
+            "parameterOverrides": {}
+          },
+          {
+            "id": "combine",
+            "name": "50:50 合光",
+            "definitionId": "library-field-coupler",
+            "parameterOverrides": {}
+          }
+        ],
+        "connections": [
+          {
+            "id": "w4",
+            "from": {
+              "instanceId": "split",
+              "portId": "OPT_OUT_1"
+            },
+            "to": {
+              "instanceId": "upper",
+              "portId": "IN"
+            }
+          },
+          {
+            "id": "w5",
+            "from": {
+              "instanceId": "split",
+              "portId": "OPT_OUT_2"
+            },
+            "to": {
+              "instanceId": "lower",
+              "portId": "IN"
+            }
+          },
+          {
+            "id": "w6",
+            "from": {
+              "instanceId": "upper",
+              "portId": "DROP"
+            },
+            "to": {
+              "instanceId": "combine",
+              "portId": "IN_A"
+            }
+          },
+          {
+            "id": "w7",
+            "from": {
+              "instanceId": "lower",
+              "portId": "DROP"
+            },
+            "to": {
+              "instanceId": "phase",
+              "portId": "OPT_IN"
+            }
+          },
+          {
+            "id": "w8",
+            "from": {
+              "instanceId": "phase",
+              "portId": "OPT_OUT"
+            },
+            "to": {
+              "instanceId": "combine",
+              "portId": "IN_B"
+            }
+          }
+        ]
+      }
+    ],
+    "layout": {
+      "topology": [
+        {
+          "instancePath": [
+            "cw"
+          ],
+          "x": 84,
+          "y": 110
+        },
+        {
+          "instancePath": [
+            "rf"
+          ],
+          "x": 84,
+          "y": 405
+        },
+        {
+          "instancePath": [
+            "mod"
+          ],
+          "x": 474,
+          "y": 110
+        },
+        {
+          "instancePath": [
+            "filter",
+            "split"
+          ],
+          "x": 84,
+          "y": 110
+        },
+        {
+          "instancePath": [
+            "filter",
+            "upper"
+          ],
+          "x": 474,
+          "y": 110
+        },
+        {
+          "instancePath": [
+            "filter",
+            "lower"
+          ],
+          "x": 474,
+          "y": 405
+        },
+        {
+          "instancePath": [
+            "filter",
+            "phase"
+          ],
+          "x": 864,
+          "y": 405
+        },
+        {
+          "instancePath": [
+            "filter",
+            "combine"
+          ],
+          "x": 1254,
+          "y": 110
+        },
+        {
+          "instancePath": [
+            "pd"
+          ],
+          "x": 1254,
+          "y": 110
+        },
+        {
+          "instancePath": [
+            "filter"
+          ],
+          "x": 864,
+          "y": 110
+        }
+      ]
+    },
+    "analyses": [
+      {
+        "id": "signal",
+        "name": "加载增益与目标 4 GHz 谱线",
+        "modelId": "port-spectrum",
+        "modelVersion": "1",
+        "observations": [
+          {
+            "metricId": "rf-target",
+            "target": {
+              "kind": "port",
+              "endpoint": {
+                "instancePath": [
+                  "pd"
+                ],
+                "portId": "RF_OUT"
+              }
+            }
+          },
+          {
+            "metricId": "rf-gain",
+            "target": {
+              "kind": "port",
+              "endpoint": {
+                "instancePath": [
+                  "pd"
+                ],
+                "portId": "RF_OUT"
+              }
+            }
+          },
+          {
+            "metricId": "pd-dc",
+            "target": {
+              "kind": "port",
+              "endpoint": {
+                "instancePath": [
+                  "pd"
+                ],
+                "portId": "RF_OUT"
+              }
+            }
+          },
+          {
+            "metricId": "optical-target",
+            "target": {
+              "kind": "port",
+              "endpoint": {
+                "instancePath": [
+                  "filter"
+                ],
+                "portId": "OUT"
+              }
+            }
+          }
+        ],
+        "figure": {
+          "axis": "parameter",
+          "grid": "list",
+          "start": "0",
+          "stop": "10",
+          "spacing": "3",
+          "list": "0,5,10",
+          "scale": "linear",
+          "auto": false,
+          "hiddenMetrics": []
+        },
+        "spectrum": {
+          "view": "fixed",
+          "coordinate": "offset",
+          "targetGHz": 4,
+          "bandEndGHz": 12,
+          "sidebandGHz": 2,
+          "referenceBasis": "tone",
+          "referenceGHz": 1,
+          "reference": {
+            "instancePath": [
+              "mod"
+            ],
+            "portId": "RF_IN"
+          },
+          "samples": 128,
+          "waveformMaxGHz": 10,
+          "carrierTHz": 193.41448903225802
+        }
+      },
+      {
+        "id": "spur",
+        "name": "最大非目标分量 · 2 GHz",
+        "modelId": "port-spectrum",
+        "modelVersion": "1",
+        "observations": [
+          {
+            "metricId": "rf-target",
+            "target": {
+              "kind": "port",
+              "endpoint": {
+                "instancePath": [
+                  "pd"
+                ],
+                "portId": "RF_OUT"
+              }
+            }
+          },
+          {
+            "metricId": "optical-target",
+            "target": {
+              "kind": "port",
+              "endpoint": {
+                "instancePath": [
+                  "filter"
+                ],
+                "portId": "OUT"
+              }
+            }
+          }
+        ],
+        "figure": {
+          "axis": "parameter",
+          "grid": "list",
+          "start": "0",
+          "stop": "10",
+          "spacing": "3",
+          "list": "0,5,10",
+          "scale": "linear",
+          "auto": false,
+          "hiddenMetrics": []
+        },
+        "spectrum": {
+          "view": "fixed",
+          "coordinate": "offset",
+          "targetGHz": 2,
+          "bandEndGHz": 12,
+          "sidebandGHz": 2,
+          "referenceBasis": "tone",
+          "referenceGHz": 1,
+          "samples": 128,
+          "waveformMaxGHz": 10,
+          "carrierTHz": 193.41448903225802
+        }
+      },
+      {
+        "id": "phase",
+        "name": "模块下支路相移",
+        "modelId": "port-spectrum",
+        "modelVersion": "1",
+        "observations": [
+          {
+            "metricId": "rf-target",
+            "target": {
+              "kind": "port",
+              "endpoint": {
+                "instancePath": [
+                  "pd"
+                ],
+                "portId": "RF_OUT"
+              }
+            }
+          }
+        ],
+        "figure": {
+          "axis": "parameter",
+          "grid": "list",
+          "start": "0",
+          "stop": "10",
+          "spacing": "3",
+          "list": "0,37,90",
+          "scale": "linear",
+          "auto": false,
+          "hiddenMetrics": []
+        },
+        "spectrum": {
+          "view": "scan",
+          "coordinate": "offset",
+          "targetGHz": 4,
+          "bandEndGHz": 12,
+          "sidebandGHz": 2,
+          "referenceBasis": "tone",
+          "referenceGHz": 1,
+          "reference": {
+            "instancePath": [
+              "mod"
+            ],
+            "portId": "RF_IN"
+          },
+          "samples": 128,
+          "waveformMaxGHz": 10,
+          "carrierTHz": 193.41448903225802
+        },
+        "scanParameters": [
+          {
+            "instancePath": [
+              "filter"
+            ],
+            "parameterId": "branchPhase"
+          }
+        ]
+      }
+    ]
+  }
+}
