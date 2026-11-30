@@ -4,6 +4,7 @@ import type { ComponentDefinition, EndpointRef, ModuleDefinition, PortDefinition
 import type { NumericParameter } from '../../src/model/v1/parameters';
 import { spectrumDeviceModels, type DeviceEvaluation, type DeviceSignal, type SpectrumDeviceModel, type SpectrumRequest } from '../../src/engine/v1/spectrum-device';
 import { runSpectrumGraph } from '../../src/engine/v1/spectrum-run';
+import { parseProjectJson, serializeProjectJson } from '../../src/storage/v1/project-json';
 
 const port = (id: string, direction: PortDefinition['direction'], type: PortDefinition['type']='OPTICAL'): PortDefinition => ({id,direction,type});
 const component = (id: string, ...ports: PortDefinition[]): ComponentDefinition => ({id,name:id,kind:'component',ports});
@@ -151,4 +152,46 @@ test('optional inputs wired to failed sources stay missing and multi-output publ
   const missing=run([{endpoint:ep(['s'],'out'),signal:rf(1)}]);
   assert.equal(calls,1); assert.equal(missing.observations.length,0);
   assert.ok(missing.diagnostics.some(e=>e.portId==='y' && e.status==='missing'));
+});
+
+test('one-way module interfaces constrain the model flow through bidirectional child and cable ports', () => {
+  const sourceModel=model('osc',()=>[output('wave')],()=>new Map([['wave',optical(1)]]));
+  const sinkModel=model('sink',()=>[input('wave'),output('out')],({inputs})=>new Map([['out',inputs.get('wave')!]]));
+  for (const inside of ['osc','sink']) for (const direction of ['in','out','bidirectional'] as const) {
+    const card: ModuleDefinition={id:'card',name:'card',kind:'module',ports:[port('public',direction)],instances:[slot('inner',inside)],
+      portMappings:[{portId:'public',target:pin('inner','wave')}]};
+    const outside=inside==='osc' ? 'sink':'osc';
+    const root: ModuleDefinition={id:'root',name:'root',kind:'module',ports:[],instances:[slot('a','card'),slot('b',outside),slot('ind','osc')],
+      connections:[direction==='in' ? wire('link','b','wave','a','public') : wire('link','a','public','b','wave')]};
+    const graph=makeProject([component('osc',port('wave','bidirectional')),component('sink',port('wave','bidirectional'),port('out','out'))],root,[card]);
+    const to=ep(inside==='sink' ? ['a','inner'] : ['b'],'out');
+    const cable={...root,connections:[],cableBundles:[{id:'cable',coreCount:1,cores:[{id:'core',a:{pin:1,endpoint:pin('a','public')},
+      b:{pin:1,endpoint:pin('b','wave')}}]}]};
+    for (const candidate of [graph,{...graph,moduleDefinitions:[cable,card]}]) {
+      const result=runSpectrumGraph(parseProjectJson(serializeProjectJson(candidate)),{sources:[],observations:[ep(['ind'],'wave'),to]},[sourceModel,sinkModel]);
+      const allowed=direction==='bidirectional' || direction===(inside==='osc' ? 'out':'in');
+      assert.deepEqual(result.observations.map(o=>read(o.signal)),allowed ? [1,1] : [1],inside+' / '+direction);
+      if (allowed) assert.deepEqual(result.diagnostics,[]);
+      else assert.ok(result.diagnostics.some(d=>d.instancePath.join('/')==='a' && d.portId==='public' && d.reason.includes('方向')));
+    }
+  }
+});
+
+test('optional zero remains local to a floating input across nested mappings, with valid and failed upstream controls', () => {
+  const device=model('biased',()=>[{...input('bias','RF'),optionalZero:rf(0)},output('out','RF')],({inputs})=>
+    new Map([['out',rf(read(inputs.get('bias')!)+1)]]));
+  const defs=[component('biased',port('bias','in','RF'),port('out','out','RF')),component('src',port('out','out','RF'))];
+  const wrap=(id:string,child:string):ModuleDefinition=>({id,name:id,kind:'module',ports:defs[0].ports,instances:[slot('p',child)],
+    portMappings:['bias','out'].map(portId=>({portId,target:pin('p',portId)}))});
+  for (const nested of [false,true]) for (const mode of ['open','driven','failed']) {
+    const root:ModuleDefinition={id:'root',name:'root',kind:'module',ports:[],instances:[slot('a',nested ? 'box':'biased'),
+      ...(mode==='open' ? [] : [slot('s','src')])],connections:mode==='open' ? [] : [wire('feed','s','out','a','bias')]};
+    const graph=makeProject(defs,root,nested ? [wrap('card','biased'),wrap('box','card')]:[]);
+    const sources=mode==='driven' ? [{endpoint:ep(['s'],'out'),signal:rf(7)}] : [];
+    const r=runSpectrumGraph(parseProjectJson(serializeProjectJson(graph)),{sources,observations:[ep(['a'],'out'),ep(['a'],'bias')]},
+      [...spectrumDeviceModels,device]);
+    assert.deepEqual(r.observations.map(o=>read(o.signal)),mode==='failed' ? [] : mode==='driven' ? [8,7] : [1,0]);
+    if(mode==='failed') assert.ok(r.diagnostics.some(d=>d.portId==='bias' && d.status==='missing'));
+    else assert.deepEqual(r.diagnostics,[]);
+  }
 });

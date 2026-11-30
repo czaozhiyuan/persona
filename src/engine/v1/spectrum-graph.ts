@@ -1,19 +1,40 @@
 import type { EndpointRef, PortDefinition, Project } from '../../model/v1/types';
-import { supportsDirection } from '../../model/v1/types';
+import { canConnect, supportsDirection } from '../../model/v1/types';
 import { analysisInputs } from './analysis-parameters';
 import { resolveHierarchy, type ResolvedInstance } from './hierarchy';
 import { signalPortKey } from './signal-graph';
 import { explicitSpectrumSource, spectrumLimits } from './spectrum-device';
 import type { DeviceSignal, SignalType, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumPort, SpectrumRequest } from './spectrum-device';
 
-export type SpectrumNet = { driver?: SpectrumVertex; invalid: boolean; signal?: DeviceSignal };
+export type SpectrumNet = { driver?: SpectrumVertex; invalid: boolean; floatingInput: boolean; signal?: DeviceSignal };
+type Link = { to: SpectrumVertex; outgoing: boolean; incoming: boolean; mappingPort?: SpectrumVertex };
 export type SpectrumVertex = {
-  ref: EndpointRef; port: PortDefinition; links: SpectrumVertex[]; net?: SpectrumNet;
+  ref: EndpointRef; port: PortDefinition; links: Link[]; net?: SpectrumNet;
   node?: SpectrumNode; role?: SpectrumPort; unmapped?: boolean; wireProblem?: string; boundarySource?: DeviceSignal;
 };
 export type SpectrumNode = {
   instance: ResolvedInstance; ports: SpectrumVertex[]; model?: SpectrumDeviceModel; invalid: boolean; sources: Map<string,DeviceSignal>;
 };
+
+/** Follow legal signal flow from a driver, or back toward dangling aliases from an optional receiver. */
+function blockedPorts(start: SpectrumVertex, reverse: boolean) {
+  const reached = new Set([start]), pending = [start];
+  while (pending.length) {
+    const current = pending.pop()!;
+    for (const link of current.links) {
+      if (!(reverse ? link.incoming : link.outgoing) || reached.has(link.to)) continue;
+      reached.add(link.to);
+      pending.push(link.to);
+    }
+  }
+  const blocked = new Set<SpectrumVertex>();
+  for (const current of reached) for (const link of current.links) {
+    if (reached.has(link.to)) continue;
+    const from = reverse ? link.to : current, to = reverse ? current : link.to;
+    blocked.add(link.mappingPort ?? (supportsDirection(from.port.direction,'out') ? to : from));
+  }
+  return blocked;
+}
 
 export function compileSpectrumGraph(project: Project, request: SpectrumRequest, models: readonly SpectrumDeviceModel[]) {
   const limits = spectrumLimits(request), hierarchy = resolveHierarchy(analysisInputs(project));
@@ -74,11 +95,17 @@ export function compileSpectrumGraph(project: Project, request: SpectrumRequest,
     }
   }
   let wireCount = 0;
-  function wire(a: EndpointRef, b: EndpointRef, lossDb?: number) {
+  function wire(a: EndpointRef, b: EndpointRef, mapping: boolean, lossDb?: number) {
     const x = ports.get(signalPortKey(a)), y = ports.get(signalPortKey(b));
     if (!x || !y) return;
     if (++wireCount > limits.maxWires) throw Error('信号接线和映射数超过预算。');
-    x.links.push(y); y.links.push(x);
+    const forward = mapping ? supportsDirection(x.port.direction,'in') && supportsDirection(y.port.direction,'in')
+      : canConnect(x.port.direction,y.port.direction);
+    const backward = mapping ? supportsDirection(y.port.direction,'out') && supportsDirection(x.port.direction,'out')
+      : canConnect(y.port.direction,x.port.direction);
+    const mappingPort = mapping ? x : undefined;
+    x.links.push({to:y,outgoing:forward,incoming:backward,mappingPort});
+    y.links.push({to:x,outgoing:backward,incoming:forward,mappingPort});
     if (x.port.type !== y.port.type || (lossDb !== undefined && lossDb !== 0)) {
       x.wireProblem = x.port.type !== y.port.type ? '连接端口类型不符。' : '此频谱接线尚未建模非零线损。';
     }
@@ -89,15 +116,15 @@ export function compileSpectrumGraph(project: Project, request: SpectrumRequest,
     const mapped = new Set<string>();
     for (const m of definition.portMappings ?? []) {
       mapped.add(m.portId);
-      wire({instancePath,portId:m.portId},local(m.target));
+      wire({instancePath,portId:m.portId},local(m.target),true);
     }
     for (const port of definition.ports) {
       const pin = ports.get(signalPortKey({instancePath,portId:port.id}));
       if (pin && !mapped.has(port.id)) pin.unmapped = true;
     }
-    for (const c of definition.connections ?? []) wire(local(c.from),local(c.to),c.lossDb);
+    for (const c of definition.connections ?? []) wire(local(c.from),local(c.to),false,c.lossDb);
     for (const bundle of definition.cableBundles ?? []) for (const core of bundle.cores) {
-      if (core.a.endpoint && core.b.endpoint) wire(local(core.a.endpoint),local(core.b.endpoint),core.lossDb);
+      if (core.a.endpoint && core.b.endpoint) wire(local(core.a.endpoint),local(core.b.endpoint),false,core.lossDb);
       else {
         const end = core.a.endpoint ?? core.b.endpoint;
         const pin = end && ports.get(signalPortKey(local(end)));
@@ -115,12 +142,12 @@ export function compileSpectrumGraph(project: Project, request: SpectrumRequest,
   }
   for (const first of ports.values()) {
     if (first.net) continue;
-    const net: SpectrumNet = { invalid:false }, pending = [first], members: SpectrumVertex[] = [];
+    const net: SpectrumNet = { invalid:false, floatingInput:false }, pending = [first], members: SpectrumVertex[] = [];
     first.net = net;
     while (pending.length) {
       const pin = pending.pop()!;
       members.push(pin);
-      for (const next of pin.links) if (!next.net) { next.net = net; pending.push(next); }
+      for (const {to} of pin.links) if (!to.net) { to.net = net; pending.push(to); }
     }
     const drivers = members.filter(p => p.role?.role === 'out' || p.boundarySource);
     const consumers = members.filter(p => p.role?.role === 'in');
@@ -136,6 +163,12 @@ export function compileSpectrumGraph(project: Project, request: SpectrumRequest,
     if (drivers.length > 1) for (const p of drivers) reject(p,'同一物理接线存在多个驱动，请使用合路模型。');
     if (consumers.length > 1 && drivers.length) reject(drivers[0],'同一物理输出扇出到多个输入，请使用分光/分配模型。');
     net.driver = drivers[0];
+    net.floatingInput = !net.driver && consumers.length === 1 && members.every(p =>
+      (!p.node || p === consumers[0]) && p.links.every(link => link.mappingPort));
+    const start = net.driver ?? (net.floatingInput ? consumers[0] : undefined);
+    if (start && !net.invalid) for (const pin of blockedPorts(start,!net.driver)) {
+      reject(pin,'接线或模块映射的端口方向与器件信号传播方向冲突。','outside-domain');
+    }
     if (net.driver?.boundarySource && !net.invalid) net.signal = net.driver.boundarySource;
   }
   return { ports, nodes, hierarchy, diagnostics, limits };

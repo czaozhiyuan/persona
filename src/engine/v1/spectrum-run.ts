@@ -68,7 +68,7 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
         if (p.role?.role !== 'in') continue;
         const net = p.net!;
         let signal = net.invalid ? undefined : net.signal;
-        if (!signal && !net.invalid && !p.links.length && p.role.optionalZero) {
+        if (!signal && !net.invalid && net.floatingInput && p.role.optionalZero) {
           signal = p.role.optionalZero;
           if (signalSize(signal) !== 0 || !accept(signal,p)) {
             issue(p.ref,'模型可选输入须声明该类型的理想零信号。','outside-domain'); signal = undefined;
