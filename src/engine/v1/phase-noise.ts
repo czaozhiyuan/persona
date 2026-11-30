@@ -127,7 +127,13 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
       blocked = fail('器件参考面已不属于当前链路，请重新选择。');
     if (blocked) return id => ({ ...(id === 'phase-source' ? source : blocked), phaseContributions: terms });
     let added: BudgetMetric = zero(), whiteOnly = cfg.source.kind === 'thermal';
+    let compression: string | undefined;
     for (const s of stages) {
+      if (hasDrive && !s.optical && !compression) {
+        const lower = point.distortion?.stages.find(t => signalPortKey(t.input) === signalPortKey(s.input) &&
+          signalPortKey(t.output) === signalPortKey(s.output));
+        if (lower?.limit) compression = label(s.input) + ' · ' + lower.limit;
+      }
       const input = bindings.get(phaseStageKey(s)) ?? { kind: 'unknown' };
       const rf = point.kind === 'conversion' ? point.rfStages.find(r => r.edgeIndex === s.edgeIndex) : undefined;
       const segment = point.kind === 'conversion' ? point.segments.find(r => r.eoEdgeIndex === s.edgeIndex) : undefined;
@@ -141,6 +147,7 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
         if (limit) r = fail(limit.reason, limit.failure);
         else if (!cfg.opticalWhiteProjection) r = fail('光电加性噪声含强度噪声，须明确选择等分 AM/PM 投影近似。', 'unsupported');
       }
+      if (compression && input.kind === 'white') r = fail(compression, 'outside-domain');
       terms.push(contribution(label(s.input) + ' → ' + label(s.output), methods[input.kind], r, carrier, nf));
       added = addLevels(added, r);
       whiteOnly &&= input.kind === 'white' || input.kind === 'ideal';

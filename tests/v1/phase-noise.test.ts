@@ -90,6 +90,26 @@ test('an output measurement can stand alone; white estimates require their local
   assert.equal(run(project(), duplicate)[0].status, 'unsupported');
 });
 
+test('a downstream stage crossing its own RF compression point invalidates derived PM at and beyond that plane', () => {
+  const base = project(true), fixed = (value:number) => ({kind:'fixed' as const,value});
+  const p = {...base, componentDefinitions:base.componentDefinitions.map(d => ({...d,transfers:d.transfers!.map(t =>
+    t.kind === 'rf' ? {...t,gainDb:fixed(7),nfDb:fixed(4),inputP1Dbm:fixed(3)} : t)}))};
+  const c = config({...thermal,stages:[stage('first',white),stage('second',white)]});
+  const apply = (pin:number, cfg=c) => run(p,{...cfg,excitation:{inputPowerDbm:pin}});
+  near(value(apply(-6)[0]),-166.4929447376);
+  for (const input of [-4,-3]) {
+    const [total,added,source,amPm] = apply(input);
+    for(const r of [total,added,amPm]) {assert.equal(r.status,'outside-domain');assert.match(r.reason,/second:IN.*压缩/);}
+    assert.equal(source.status,'ok');assert.deepEqual(total.phaseContributions!.map(t=>t.status),['ok','ok','outside-domain']);
+    assert.equal(total.phaseContributions![2].inputPowerDbm,input+7);
+    near(value(apply(input,config({...defaultPhase,measuredTotal:known(-124).points}))[0]),-124);
+  }
+  const high = apply(3,config({...thermal,stages:[stage('first',known(-140)),stage('second',white)]}));
+  assert.deepEqual(high[0].phaseContributions!.map(t=>t.status),['ok','ok','outside-domain']);
+  const term = high[0].phaseContributions![2];
+  assert.equal(term.status,'outside-domain'); assert.match(term.reason,/first:IN/);
+});
+
 test('a missing MZM Vπ preserves direct measurements at both RF planes without validating extrapolated PM', () => {
   const p = parseProjectJson(readFileSync(new URL('../../examples/v1-mzm-dml.json', import.meta.url), 'utf8'));
   const fiber = builtInDefinitions.find(d => d.id === 'library-fiber') as ComponentDefinition;
