@@ -1,0 +1,81 @@
+.figure-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #ccd6df;
+  border-radius: 6px;
+  background: #fff;
+}
+.figure-tools,
+.figure-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: end;
+}
+.figure-panel .figure-legend label,
+.figure-tools label:has(input[type='checkbox']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.figure-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.figure-panel label {
+  min-width: 0;
+}
+.figure-panel select,
+.figure-panel input:not([type='checkbox']) {
+  max-width: 100%;
+}
+.figure-panel fieldset {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #d6dfe7;
+}
+.figure-panel p {
+  margin: 0;
+}
+.figure-results {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border-top: 1px solid #ccd6df;
+  padding-top: 14px;
+}
+.figure-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: white;
+  border: 1px solid #d6dfe7;
+}
+.figure-results pre,
+.figure-results details {
+  max-width: 100%;
+  overflow: auto;
+}
+.figure-results pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.figure-results table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.figure-results th,
+.figure-results td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid #dae1e7;
+}
+.figure-results tr[aria-current='true'] {
+  background: #e4eff9;
+}
