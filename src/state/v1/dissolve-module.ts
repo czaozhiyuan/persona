@@ -7,6 +7,7 @@ import type { EndpointRef, InstancePath, ModuleDefinition, Project, TopologyPlac
 import { validateProjectSnapshot } from '../../storage/v1/project-json';
 import { availableId, forwardedParameterSource, rewriteBundles, rewriteConnections, unrestrictedAlias } from './reparent-wiring';
 import { remapLinkReferences } from './remap-link-references';
+import { remapAnalysisReferences } from './analysis-references';
 import { defaultTopologyPosition } from './topology-position';
 
 const key = (path: InstancePath) => JSON.stringify(path);
@@ -202,6 +203,12 @@ function dissolve(project: Project, source: InstancePath) {
   const candidate = retainWireRoutes(project, {
     ...project,
     moduleDefinitions: stillUsed ? moduleDefinitions : moduleDefinitions.filter(item => item.id !== container.id),
+    ...(project.analyses && { analyses: project.analyses.map(config => remapAnalysisReferences(config, remap, ref =>
+      isContainer(ref.instancePath) && mappings.get(ref.portId)?.length !== 1 ? ref : atPort(ref), ref => {
+      const scope = containerScopes.get(key(ref.instancePath));
+      const forwarded = scope && parent.parameterMappings?.find(m => m.target.instanceId === slotId && m.target.parameterId === ref.parameterId);
+      return scope && forwarded ? { instancePath: scope, parameterId: forwarded.parameterId } : { ...ref, instancePath: remap(ref.instancePath) };
+    })) }),
     namedLinks: project.namedLinks?.map(link => remapLinkReferences(link, remap, atPort, ref => {
       const scopePath = containerScopes.get(key(ref.scopePath));
       if (!scopePath) {

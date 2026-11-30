@@ -184,6 +184,12 @@ export function validateProject(project: Project): void {
     occurrenceSettings.add(key);
   }
   validateNamedLinks(project.namedLinks ?? [], definitionAtPath);
+  // Keep dangling analysis targets loadable so the analysis can identify the lost binding.
+  for (const analysis of indexById(project.analyses ?? [], '分析配置').values()) {
+    requireValid(analysis.modelId.trim() && analysis.modelVersion.trim(), '分析模型 ID 和版本不得为空。');
+    for (const ref of analysis.scanParameters ?? []) requireValid(ref.parameterId.trim(), '扫描参数 ID 不得为空。');
+    for (const item of analysis.observations) requireValid(item.metricId.trim(), '观测指标 ID 不得为空。');
+  }
 
   const parentByPlacement = new Map<string, string>();
   for (const placement of project.layout?.physical ?? []) {

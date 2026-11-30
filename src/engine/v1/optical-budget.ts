@@ -18,8 +18,8 @@ import type { SignalEdge, SignalGraph, SignalPort } from './signal-graph';
 
 export type { OpticalSource } from '../../model/v1/topology';
 export function photocurrent(power: BudgetMetric<'dBm'>, rho: BudgetMetric<'A/W'>) {
-  if (power.availability === 'unavailable') return unavailable('A', power.reason);
-  if (rho.availability === 'unavailable') return unavailable('A', `响应度：${rho.reason}`);
+  if (power.availability === 'unavailable') return unavailable('A', power.reason, power.failure);
+  if (rho.availability === 'unavailable') return unavailable('A', `响应度：${rho.reason}`, rho.failure);
   return budgetValue('A', rho.value * 10 ** ((power.value - 30) / 10));
 }
 
@@ -44,6 +44,7 @@ type PathIssue = {
   status: Exclude<SearchResult['status'], 'resolved'> | 'invalid_reference' | 'missing_supply';
   endpoint: EndpointRef;
   reason: string;
+  failure?: 'outside-domain';
 };
 
 export type OpticalBudget = {
@@ -90,8 +91,8 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
     return defaultOrigins ??= createOpticalOrigins(graph);
   }
 
-  function search(start: SignalPort, target: SignalPort, carrier: Carrier) {
-    return searchSignalPath({ starts: [start], startFlow: opticalSourceFlow, target, adjacent: outgoing, carrier, portType: 'OPTICAL' });
+  function search(start: SignalPort, target: SignalPort, carrier: Carrier, ignoreChannels = false) {
+    return searchSignalPath({ starts: [start], startFlow: opticalSourceFlow, target, adjacent: outgoing, carrier, portType: 'OPTICAL', ignoreChannels });
   }
 
   function stage(port: SignalPort, channelId: OpticalChannelId | undefined, powerDbm: BudgetMetric<'dBm'>,
@@ -106,7 +107,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
   function finish(stages: OpticalStage[], gainDb: BudgetMetric<'dB'>, pathIssue?: PathIssue, receiverEdge?: SignalEdge): OpticalBudget {
     const clash = stages.find(s => s.incoming?.gainDb.availability === 'unavailable' && s.incoming.gainDb.reason === cochannelConflict);
     if (!pathIssue && clash) pathIssue = { status: 'ambiguous', endpoint: clash.endpoint, reason: cochannelConflict };
-    const powerDbm = pathIssue ? unavailable('dBm', pathIssue.reason) : stages.at(-1)!.powerDbm;
+    const powerDbm = pathIssue ? unavailable('dBm', pathIssue.reason, pathIssue.failure) : stages.at(-1)!.powerDbm;
     const status = powerDbm.availability === 'available' && gainDb.availability === 'available' ? 'valid'
       : gainDb.availability === 'available' || stages.some(item => item.powerDbm.availability === 'available'
         || item.incoming?.gainDb.availability === 'available'
@@ -127,7 +128,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
         const sensitivity = resolveEmpiricalValue('dBm', rx.sensitivityDbm, query, instance);
         const overload = resolveEmpiricalValue('dBm', rx.overloadDbm, query, instance);
         const margin = sensitivity.availability === 'unavailable' ? unavailable('dB', '接收灵敏度：' + sensitivity.reason)
-          : powerDbm.availability === 'unavailable' ? unavailable('dB', powerDbm.reason)
+          : powerDbm.availability === 'unavailable' ? unavailable('dB', powerDbm.reason, powerDbm.failure)
           : powerDbm.value === -Infinity ? logZero('dB') : budgetValue('dB', powerDbm.value - sensitivity.value);
         digitalReceiver = { sensitivity, overload, margin,
           aboveLimit: powerDbm.availability === 'available' && overload.availability === 'available' ? powerDbm.value > overload.value : undefined };
@@ -185,7 +186,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
       const quadrature = 10 * Math.log10(2);
       const opticalLoss = { intrinsicLossDb: intrinsic, quadratureLossDb: budgetValue('dB', quadrature) };
       const gain = intrinsic.availability === 'unavailable'
-        ? unavailable('dB', `${showPath(edge.from.ref.instancePath)} 最大透过插损：${intrinsic.reason}`)
+        ? unavailable('dB', `${showPath(edge.from.ref.instancePath)} 最大透过插损：${intrinsic.reason}`, intrinsic.failure)
         : budgetValue('dB', -intrinsic.value - quadrature);
       stages.push(stage(edge.to, previous.channelId, addGain(previous.powerDbm, gain), { edge, gainDb: gain, opticalLoss }));
       return addGain(gainDb, gain);
@@ -195,7 +196,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
       const percent = edge.splitterPercent!;
       const loss = split.excessLossDb ? resolveEmpiricalValue('dB', split.excessLossDb, {}, instance) : budgetValue('dB', 0);
       let gain: BudgetMetric<'dB'>;
-      if (percent.availability === 'unavailable') gain = unavailable('dB', percent.reason);
+      if (percent.availability === 'unavailable') gain = unavailable('dB', percent.reason, percent.failure);
       else {
         const outputPercent = percent.value;
         if (outputPercent === 0) {
@@ -232,7 +233,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
         ? unavailable('dB', '该器件按波长选路，请选择光通道。') : resolveEmpiricalValue('dB', loss ?? declared, query, instance)
       : budgetValue('dB', (source.kind === 'connection' || source.kind === 'cableCore') && source.lossDb ? -source.lossDb : 0);
     const gain = value.availability === 'unavailable'
-      ? unavailable('dB', `${showPath(edge.from.ref.instancePath)} ${loss ? '光插损' : '光增益'}：${value.reason}`)
+      ? unavailable('dB', `${showPath(edge.from.ref.instancePath)} ${loss ? '光插损' : '光增益'}：${value.reason}`, value.failure)
       : loss ? budgetValue('dB', 0 - value.value) : value;
     const nextChannel = edge.channels.kind === 'convert' ? edge.channels.toChannelId : previous.channelId;
     stages.push(stage(edge.to, nextChannel, addGain(previous.powerDbm, gain), { edge, gainDb: gain }));
@@ -258,7 +259,7 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
       ? resolveEmpiricalValue('dBm', port.definition.opticalEmitter?.powerDbm, { channelId: source.channelId }, instanceAt(port.ref))
       : budgetValue('dBm', source.powerDbm);
     return [stage(port, source.channelId, power.availability === 'available' ? power
-      : unavailable('dBm', `${showPath(port.ref.instancePath)} · ${portDisplayName(port.definition)} 光源功率：${power.reason}`), undefined, flow)];
+      : unavailable('dBm', `${showPath(port.ref.instancePath)} · ${portDisplayName(port.definition)} 光源功率：${power.reason}`, power.failure), undefined, flow)];
   }
 
   function calculateOpticalPath(path: SignalPath, source: OpticalSource, receiverEdge?: SignalEdge, trials: readonly OpticalSource[] = []) {
@@ -303,8 +304,20 @@ export function createOpticalBudgetForGraph(graph: SignalGraph, sharedOrigins?: 
       const problem = sourceIssue(source, port);
       if (!port || problem) return fail('invalid_reference', source.endpoint, problem ?? '光源端口不存在。');
       const path = search(port, target, source.channelId ? [source.channelId] : undefined);
-      if (path.status !== 'resolved') return pathFailure(path, target,
-        !source.channelId || !port.definition.channelIds || port.definition.channelIds.includes(source.channelId) ? start(port, source) : []);
+      if (path.status !== 'resolved') {
+        const supported = !source.channelId || !port.definition.channelIds || port.definition.channelIds.includes(source.channelId);
+        const stages = supported ? start(port, source) : [];
+        if (path.status === 'unreachable' && source.channelId && supported) {
+          // A converter can deliver a different channel at the observation port.
+          const connected = search(port, target, undefined, true).status;
+          if (connected === 'resolved' || connected === 'ambiguous') {
+            const reason = `光路已连接，但不支持从 ${source.channelId} 到达该观测端口。`;
+            return finish(stages, unavailable('dB', reason, 'outside-domain'),
+              { status: 'unreachable', endpoint: target.ref, reason, failure: 'outside-domain' });
+          }
+        }
+        return pathFailure(path, target, stages);
+      }
       return calculateOpticalPath(path.path, selectOpticalSource(path.path.steps[0], [source])!, undefined, [source]);
     }
 

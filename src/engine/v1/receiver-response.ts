@@ -21,11 +21,11 @@ export function loadedResponse(pd: Detector, detector: ResolvedInstance | undefi
   const mode = receiverMode(pd.receiver, detector);
   if (mode === 'active50') {
     const response = resolveEmpiricalValue('V/W', pd.loadedGain, { frequencyGHz }, detector);
-    return response.availability === 'available' ? response : unavailable('V/W', `已加载转换增益 C(f)：${response.reason}`);
+    return response.availability === 'available' ? response : unavailable('V/W', `已加载转换增益 C(f)：${response.reason}`, response.failure);
   }
   if (mode !== 'external50' && mode !== 'parallel50') return unavailable('V/W', '请设置接收结构。');
-  if (rho.availability === 'unavailable') return unavailable('V/W', `响应度：${rho.reason}`);
+  if (rho.availability === 'unavailable') return unavailable('V/W', `响应度：${rho.reason}`, rho.failure);
   const response = hasReceiverValue(pd.responseDb, detector) ? resolveEmpiricalValue('dB', pd.responseDb, { frequencyGHz }, detector) : budgetValue('dB', 0);
-  if (response.availability === 'unavailable') return unavailable('V/W', `归一化频响：${response.reason}`);
+  if (response.availability === 'unavailable') return unavailable('V/W', `归一化频响：${response.reason}`, response.failure);
   return budgetValue('V/W', rho.value * (mode === 'external50' ? 50 : 25) * 10 ** (response.value / 20));
 }

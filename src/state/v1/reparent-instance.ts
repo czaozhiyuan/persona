@@ -3,6 +3,7 @@ import { resolveHierarchy } from '../../engine/v1/hierarchy';
 import type { InstancePath, Project, TopologyPlacement, TopologyWireRoute } from '../../model/v1/types';
 import { validateProjectSnapshot } from '../../storage/v1/project-json';
 import { remapLinkReferences } from './remap-link-references';
+import { remapAnalysisReferences } from './analysis-references';
 import { moveLocalWiring, transferMoveParameters, type ModuleHop } from './reparent-wiring';
 
 type OccurrenceMove = { from: InstancePath; to: InstancePath };
@@ -105,6 +106,7 @@ function applyMove(project: Project, sources: readonly InstancePath[], destinati
     ...project,
     moduleDefinitions: [...modules.values()],
     instanceSettings: project.instanceSettings?.map(atInstance),
+    ...(project.analyses && { analyses: project.analyses.map(config => remapAnalysisReferences(config, remap)) }),
     namedLinks: project.namedLinks?.map(link => remapLinkReferences(link, remap, atInstance, ref => {
       const destinationScope = sourceScopes.get(key(ref.scopePath));
       if (destinationScope) {

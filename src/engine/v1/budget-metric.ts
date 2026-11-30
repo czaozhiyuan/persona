@@ -1,19 +1,20 @@
 import type { InputRating } from '../../model/v1/device';
 import type { NumericUnit } from '../../model/v1/parameters';
 import type { EndpointRef } from '../../model/v1/types';
+import type { SimulationFailureStatus } from './simulation-physics';
 
 export type BudgetMetric<Unit extends NumericUnit = NumericUnit> = { unit: Unit } & (
   | { availability: 'available'; value: number }
-  | { availability: 'unavailable'; reason: string }
+  | { availability: 'unavailable'; reason: string; failure?: SimulationFailureStatus }
 );
 
-export function unavailable<Unit extends NumericUnit>(unit: Unit, reason: string): BudgetMetric<Unit> {
-  return { unit, availability: 'unavailable', reason };
+export function unavailable<Unit extends NumericUnit>(unit: Unit, reason: string, failure?: SimulationFailureStatus): BudgetMetric<Unit> {
+  return { unit, availability: 'unavailable', reason, ...(failure && { failure }) };
 }
 
 export function budgetValue<Unit extends NumericUnit>(unit: Unit, value: number): BudgetMetric<Unit> {
   return Number.isFinite(value) ? { unit, availability: 'available', value }
-    : unavailable(unit, '预算结果不是有限数值。');
+    : unavailable(unit, '预算结果不是有限数值。', 'numerical-failure');
 }
 
 /** Exact linear zero expressed in logarithmic units. */
@@ -23,7 +24,7 @@ export function logZero<Unit extends 'dB' | 'dBm'>(unit: Unit): BudgetMetric<Uni
 
 export function addGain<Unit extends 'dB' | 'dBm'>(input: BudgetMetric<Unit>, gain: BudgetMetric<'dB'>): BudgetMetric<Unit> {
   if (input.availability === 'unavailable') return input;
-  if (gain.availability === 'unavailable') return unavailable(input.unit, gain.reason);
+  if (gain.availability === 'unavailable') return unavailable(input.unit, gain.reason, gain.failure);
   if (input.value === -Infinity || gain.value === -Infinity) return logZero(input.unit);
   return budgetValue(input.unit, input.value + gain.value);
 }

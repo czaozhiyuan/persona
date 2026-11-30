@@ -183,6 +183,15 @@ const link = shape(identity, {
   trial: shape({ frequencyGHz: number }, { inputPowerDbm: number,
     opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
 });
+const analysis = shape({ ...identity, modelId: text, modelVersion: text, observations: list(shape({
+  metricId: text, target: byKind({
+    link: shape({ kind: oneOf('link'), linkId: text }, { endpoint }),
+    port: shape({ kind: oneOf('port'), endpoint }),
+  }),
+})) }, {
+  scanParameters: list(shape({ instancePath, parameterId: text })), frequencyGHz: number,
+  excitation: shape({}, { inputPowerDbm: number, opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
+});
 const routeIdentity = { modulePath: instancePath, wire: byKind({
   connection: shape({ kind: oneOf('connection'), id: text }),
   mapping: shape({ kind: oneOf('mapping'), id: text }),
@@ -197,6 +206,7 @@ const projectShape = shape({
   ...identity, rootModuleDefinitionId: text, componentDefinitions: list(component), moduleDefinitions: list(moduleDefinition),
 }, {
   namedLinks: list(link),
+  analyses: list(analysis),
   instanceSettings: list(shape({ instancePath }, { name: text, parameterOverrides: dictionary(parameterValue), switchStateId: text })),
   layout: shape({}, {
     physical: list(shape({ instancePath, enclosurePath: instancePath, xMm: number, yMm: number, rotationDeg: number },

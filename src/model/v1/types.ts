@@ -1,4 +1,5 @@
 import type { OpticalChannelId } from './channels';
+import type { AnalysisConfiguration } from './analysis';
 import type { OpticalEmitter, DcLoad, SupplyCapacity, DcValue, InputRating, SwitchState, Transfer } from './device';
 import type { ParameterDefinition, ParameterMapping, ParameterValue } from './parameters';
 import type { CableBundle, Connection, LocalEndpointRef, NamedLink } from './topology';
@@ -183,6 +184,7 @@ export type Project = {
   componentDefinitions: readonly ComponentDefinition[];
   moduleDefinitions: readonly ModuleDefinition[];
   namedLinks?: readonly NamedLink[];
+  analyses?: readonly AnalysisConfiguration[];
   instanceSettings?: readonly InstanceSettings[];
   layout?: LayoutState;
 };
