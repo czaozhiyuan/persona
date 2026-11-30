@@ -5,7 +5,7 @@ export type SpectrumLine = { frequencyHz: number; rawHz?: number; frequencyBasis
 export type SpectrumResult<T> = { status: 'ok'; value: T } | { status: SimulationFailureStatus; reason: string };
 
 export class SpectrumError extends Error {
-  constructor(readonly status: SimulationFailureStatus, reason: string) { super(reason); }
+  constructor(readonly status: SimulationFailureStatus, reason: string, readonly portId?: string) { super(reason); }
 }
 
 /** Convert kernel diagnostics into data at a worker or model boundary. */

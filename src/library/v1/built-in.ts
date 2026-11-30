@@ -24,6 +24,11 @@ const wdmPorts: PortDefinition[] = [
   wdmPort('CH3', 'CWDM_1371', 'out'), wdmPort('CH4', 'CWDM_1391', 'out'),
 ];
 const gain = numeric('gain', '增益', 'dB');
+const rfDistortionParameters: NumericParameter[] = [
+  { ...numeric('iip3', '输入 IIP3（每音）', 'dBm'), valueKind: 'rfValue' },
+  { ...numeric('inputP1', '输入 P1dB（单音）', 'dBm'), valueKind: 'rfValue' },
+];
+const rfDistortion = { iip3Dbm: parameter('iip3'), inputP1Dbm: parameter('inputP1') };
 const attenuation = numeric('gain', '净增益（带符号）', 'dB', { max: 0 });
 const insertionLoss = { ...numeric('loss', '插入损耗', 'dB', { min: 0 }), defaultValue: { kind: 'fixed', value: 1 } } as const;
 const capacity = numeric('capacity', '额定输出功率', 'W', { min: 0 });
@@ -32,6 +37,20 @@ const emitter = { powerDbm: parameter('power') };
 const rin = { ...numeric('rin', '光源单边 RIN', 'dB/Hz'), valueKind: 'rfValue' } as const;
 const laserEmitter = { ...emitter, rinDbHz: parameter(rin.id) };
 const laserPower = { ...numeric('power', '信号光输出功率', 'dBm'), valueKind: 'opticalValue', defaultValue: fixed(16) } as const;
+
+function scalar(id: string, name: string, unit: NumericParameter['unit'], value: number, min?: number) {
+  return { ...numeric(id, name, unit, min === undefined ? undefined : { min }), defaultValue: fixed(value) };
+}
+
+export function rfToneParameters(index: number) {
+  return [scalar('tone' + index + 'Frequency', '音调 ' + index + ' 频率', 'GHz', index, Number.MIN_VALUE),
+    scalar('tone' + index + 'Power', '音调 ' + index + ' 加载功率', 'dBm', 0),
+    scalar('tone' + index + 'Phase', '音调 ' + index + ' 初相', 'deg', 0)];
+}
+
+const splitRatio = { ...numeric('firstPercent', '直通功率比例', '%', { min: 0, max: 100 }), defaultValue: fixed(50) };
+const excessLoss = scalar('excessLoss', '额外插损', 'dB', 0, 0);
+const wavelength = scalar('wavelength', '参考波长 λ₀', 'nm', 1550, Number.MIN_VALUE);
 
 export const blankComponentId = 'library-empty-component';
 export const blankModuleId = 'library-empty-module';
@@ -42,8 +61,8 @@ export const isBlankTemplate = (id: string) => id === blankComponentId || id ===
 export const builtInDefinitions = [
   {
     kind: 'component', id: 'library-rf-gain', iconKey: 'amplifier', name: '射频增益器件（示例）', ports: poweredRfPorts,
-    parameters: [{ ...gain, defaultValue: { kind: 'fixed', value: 6 } }],
-    transfers: [{ kind: 'rf', fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
+    parameters: [{ ...gain, defaultValue: { kind: 'fixed', value: 6 } }, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
   },
   {
     kind: 'component', id: 'library-optical-source', iconKey: 'multiWavelengthSource', name: '双波长光源', ports: [
@@ -61,10 +80,11 @@ export const builtInDefinitions = [
   { kind: 'module', id: blankEnclosureId, name: '空机箱', ports: [], instances: [],
     physicalEnclosure: { widthMm: 440, depthMm: 350, heightMm: 44.45 } },
   { kind: 'component', id: 'library-pcb', controlRouting: true, iconKey: 'controlCircuit', name: '控制电路', ports: [fiveVoltInput] },
-  { kind: 'component', id: 'library-laser', iconKey: 'laser', name: '激光器', parameters: [laserPower, rin],
+  { kind: 'component', id: 'library-laser', iconKey: 'laser', name: '激光器', fieldModel: 'cw', parameters: [laserPower, rin, wavelength,
+      scalar('phase', '光场初相', 'deg', 0), scalar('coherenceGroup', '相干参考组（0 为本源独立）', 'ratio', 0, 0)],
     ports: [{ ...port('OPT_OUT', '光输出', 'OPTICAL', 'out'), opticalEmitter: laserEmitter }, fiveVoltInput] },
   {
-    kind: 'component', id: 'library-splitter', iconKey: 'splitter', name: '光分路器（1×2）',
+    kind: 'component', id: 'library-splitter', iconKey: 'splitter', name: '光分路器（1×2）', fieldModel: 'splitter',
     ports: [port('OPT_IN', '公共口', 'OPTICAL', 'bidirectional'),
       port('OPT_OUT_1', '支路 1', 'OPTICAL', 'bidirectional'), port('OPT_OUT_2', '支路 2', 'OPTICAL', 'bidirectional')],
     parameters: [
@@ -74,6 +94,26 @@ export const builtInDefinitions = [
     transfers: [{ kind: 'splitter', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT_1', secondPortId: 'OPT_OUT_2',
       firstPercent: parameter('firstPercent'), excessLossDb: parameter('loss') }],
   },
+  {
+    kind: 'component', id: 'library-field-coupler', name: '定向耦合器（2×2）', fieldModel: 'coupler',
+    ports: [port('IN_A', '输入 A', 'OPTICAL', 'in'), port('IN_B', '输入 B', 'OPTICAL', 'in'),
+      port('OUT_A', '直通 A / 交叉 B (+j)', 'OPTICAL', 'out'), port('OUT_B', '交叉 A (+j) / 直通 B', 'OPTICAL', 'out')],
+    parameters: [splitRatio, excessLoss],
+  },
+  { kind: 'component', id: 'library-optical-phase', name: '光相移器', fieldModel: 'phase', ports: opticalPorts,
+    parameters: [scalar('phase', '场相移', 'deg', 0)],
+    transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', insertionLossDb: fixed(0) }] },
+  { kind: 'component', id: 'library-optical-delay', name: '光时间延迟', fieldModel: 'delay', ports: opticalPorts,
+    parameters: [scalar('delay', '传播时间 τ', 'ps', 0, 0)],
+    transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', insertionLossDb: fixed(0) }] },
+  { kind: 'component', id: 'library-rf-tones', name: '加载 RF 音调源', fieldModel: 'rf-tones',
+    ports: [port('RF_OUT', '加载 RF 输出', 'RF', 'out')],
+    parameters: [scalar('impedance', '加载参考阻抗', 'ohm', 50, Number.MIN_VALUE), ...rfToneParameters(1)] },
+  { kind: 'component', id: 'library-rf-two-tones', name: '加载双音 RF 源', fieldModel: 'rf-tones',
+    ports: [port('RF_OUT', '加载 RF 输出', 'RF', 'out')],
+    parameters: [scalar('impedance', '加载参考阻抗', 'ohm', 50, Number.MIN_VALUE), ...rfToneParameters(1), ...rfToneParameters(2)] },
+  { kind: 'component', id: 'library-rf-divider', name: '同相 RF 二等分配器', fieldModel: 'rf-divider',
+    ports: [port('RF_IN', '输入', 'RF', 'in'), port('RF_A', '输出 A', 'RF', 'out'), port('RF_B', '输出 B', 'RF', 'out')] },
   {
     kind: 'component', id: 'library-sfp', iconKey: 'sfp', name: '数字光模块',
     ports: [port('DATA_TX_IN', 'TX', 'CONTROL', 'in'), { ...port('OPT_TX_OUT', 'OPT OUT', 'OPTICAL', 'out'), opticalEmitter: emitter },
@@ -130,7 +170,7 @@ export const builtInDefinitions = [
     ],
   },
   {
-    kind: 'component', id: 'library-optical-attenuator', iconKey: 'opticalAttenuator', name: '光衰减器',
+    kind: 'component', id: 'library-optical-attenuator', iconKey: 'opticalAttenuator', name: '光衰减器', fieldModel: 'attenuator',
     ports: [port('OPT_IN', '光口 A', 'OPTICAL', 'bidirectional'), port('OPT_OUT', '光口 B', 'OPTICAL', 'bidirectional')],
     parameters: [{ ...attenuation, defaultValue: { kind: 'fixed', value: -3 } }],
     transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', gainDb: parameter('gain'), noiseRole: 'passive' },
@@ -142,10 +182,12 @@ export const builtInDefinitions = [
     transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', gainDb: parameter('gain'), noiseRole: 'active' }],
   },
   {
-    kind: 'component', id: 'library-fiber', name: '光纤段', ports: opticalPorts,
+    kind: 'component', id: 'library-fiber', name: '光纤段', fieldModel: 'fiber', ports: opticalPorts,
     parameters: [numeric('lengthKm', '光纤长度 L', 'km', { min: 0 }),
       numeric('dispersion', '色散系数 D', 'ps/(nm·km)'),
-      { ...insertionLoss, name: '整段本征光损耗', defaultValue: fixed(0) }],
+      { ...insertionLoss, name: '整段本征光损耗', defaultValue: fixed(0) }, wavelength,
+      scalar('carrierPhase', '整段参考载波传播相位 φ₀（零为理想约定）', 'deg', 0),
+      scalar('groupDelay', '整段群延时 β₁L', 'ps', 0, 0)],
     transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', insertionLossDb: parameter('loss'),
       fiber: { lengthKm: parameter('lengthKm'), dispersion: parameter('dispersion') } }],
   },
@@ -165,13 +207,13 @@ export const builtInDefinitions = [
   {
     kind: 'component', id: 'library-rf-amplifier', iconKey: 'amplifier', name: '射频放大器', ports: poweredRfPorts,
     parameters: [{ ...gain, valueKind: 'rfValue', defaultValue: fixed(5) },
-      { ...numeric('nf', '噪声系数', 'dB', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(3) }],
-    transfers: [{ kind: 'rf', fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), nfDb: parameter('nf') }],
+      { ...numeric('nf', '噪声系数', 'dB', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(3) }, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain'), nfDb: parameter('nf') }],
   },
   {
     kind: 'component', id: 'library-rf-attenuator', iconKey: 'rfAttenuator', name: '射频衰减器', ports: rfPorts,
-    parameters: [{ ...attenuation, valueKind: 'rfValue', defaultValue: fixed(-3) }],
-    transfers: [{ kind: 'rf', fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
+    parameters: [{ ...attenuation, valueKind: 'rfValue', defaultValue: fixed(-3) }, ...rfDistortionParameters],
+    transfers: [{ kind: 'rf', ...rfDistortion, fromPortId: 'RF_IN', toPortId: 'RF_OUT', gainDb: parameter('gain') }],
   },
   {
     kind: 'component', id: 'library-dc-supply', iconKey: 'dcSupply', name: 'AC/DC 电源',

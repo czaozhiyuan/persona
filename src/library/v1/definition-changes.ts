@@ -51,6 +51,7 @@ export function describeDefinitionChanges(before: Definition, after: Definition)
     record('内部控制连线', before.controlRouting, after.controlRouting);
     record('参考占位宽深', before.physicalFootprint, after.physicalFootprint);
     record('直流电源角色', before.dcSupply, after.dcSupply);
+    record('确定性频谱模型', before.fieldModel, after.fieldModel);
     record('器件传输', before.transfers ?? [], after.transfers ?? []);
     records('开关状态与路由', before.switchStates, after.switchStates, idOf);
   }

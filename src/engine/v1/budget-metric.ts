@@ -1,18 +1,18 @@
 import type { InputRating } from '../../model/v1/device';
-import type { NumericUnit } from '../../model/v1/parameters';
+import type { SimulationUnit } from './simulation-physics';
 import type { EndpointRef } from '../../model/v1/types';
 import type { SimulationFailureStatus } from './simulation-physics';
 
-export type BudgetMetric<Unit extends NumericUnit = NumericUnit> = { unit: Unit } & (
+export type BudgetMetric<Unit extends SimulationUnit = SimulationUnit> = { unit: Unit } & (
   | { availability: 'available'; value: number }
   | { availability: 'unavailable'; reason: string; failure?: SimulationFailureStatus }
 );
 
-export function unavailable<Unit extends NumericUnit>(unit: Unit, reason: string, failure?: SimulationFailureStatus): BudgetMetric<Unit> {
+export function unavailable<Unit extends SimulationUnit>(unit: Unit, reason: string, failure?: SimulationFailureStatus): BudgetMetric<Unit> {
   return { unit, availability: 'unavailable', reason, ...(failure && { failure }) };
 }
 
-export function budgetValue<Unit extends NumericUnit>(unit: Unit, value: number): BudgetMetric<Unit> {
+export function budgetValue<Unit extends SimulationUnit>(unit: Unit, value: number): BudgetMetric<Unit> {
   return Number.isFinite(value) ? { unit, availability: 'available', value }
     : unavailable(unit, '预算结果不是有限数值。', 'numerical-failure');
 }

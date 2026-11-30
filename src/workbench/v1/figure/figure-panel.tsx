@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { analysisModels } from '../../../engine/v1/analysis-model';
+import { analysisModels, isLocalDistortion } from '../../../engine/v1/analysis-model';
 import { createAnalysisSweepRunner, prepareSweep, maxGridPoints, sweepExcitations } from '../../../engine/v1/analysis-sweep';
 import { maxSweepReadings } from '../../../engine/v1/sweep-sampling';
 import { signalPortKey } from '../../../engine/v1/signal-graph';
@@ -179,8 +179,11 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const linkId = linkTarget?.kind === 'link' ? linkTarget.linkId : (emptyTarget?.linkId ?? selectedLink ?? project.namedLinks?.[0]?.id ?? '');
   const link = project.namedLinks?.find((l) => l.id === linkId);
   const endpoint =
-    cfg.observations.find((o) => o.target.endpoint)?.target.endpoint ??
+    cfg.observations.find((o) => !isLocalDistortion(o.metricId) && o.target.endpoint)?.target.endpoint ??
     emptyTarget?.endpoint ?? (linked ? linkOpticalPort(options, link) : undefined);
+  const stageInputs = useMemo(() => link ? options.resolveNamedLink(link).trace?.edges.flatMap(edge =>
+    edge.source.kind === 'transfer' && ['rf','eo','dml'].includes(edge.source.transfer.kind)
+      ? [{key:signalPortKey(edge.from.ref),label:options.showEndpoint(edge.from.ref),value:edge.from.ref}] : []) ?? [] : [], [options,link]);
   const source = cfg.excitation?.opticalSources?.[0];
   const metricIds = cfg.observations.map((o) => o.metricId);
   const calculation = useMemo(() => {
@@ -326,7 +329,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
       ...(cfg.modelId === 'ssb-phase' && nextLink !== linkId && { phaseNoise: undefined }),
       observations: ids.map((id) => {
         const existing = nextLink === linkId && cfg.observations.find(item => item.metricId === id);
-        return existing || observation(model.results.find(m => m.id === id)!, cfg.modelId, nextLink, at);
+        return existing || observation(model.results.find(m => m.id === id)!, cfg.modelId, nextLink,
+          isLocalDistortion(id) ? (nextLink === linkId && stageInputs.length === 1 ? stageInputs[0].value : undefined) : at);
       }),
     });
   }
@@ -489,6 +493,10 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
             </label>
           </>
         )}
+        {cfg.modelId === 'link-budget' && <label>等效噪声带宽 (Hz)
+          <input type="number" min="0" step="any" value={cfg.excitation?.noiseBandwidthHz ?? ''}
+            onChange={e => edit({...cfg,excitation:{...cfg.excitation,noiseBandwidthHz:e.target.value === '' ? undefined : e.target.valueAsNumber}})} />
+        </label>}
         {cfg.modelId === 'dsb-imdd' && (
           <label>
             自定义仿真波长 (nm)
@@ -562,10 +570,12 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
       </fieldset>
       {cfg.observations.map((o, index) => {
         const metric = model?.results.find(m => m.id === o.metricId);
-        if (metric?.portType !== 'OPTICAL') return null;
+        if (!metric || (metric.portType !== 'OPTICAL' && !isLocalDistortion(metric.id))) return null;
+        const localRf = isLocalDistortion(metric.id);
         const target = o.target.endpoint;
         return <div className="figure-tools" key={o.metricId}>
-          <EndpointSelect label={'观测光端口 · ' + metric.name} items={options.opticalEndpoints} current={target}
+          <EndpointSelect label={(localRf ? '器件 RF 输入 · ' : '观测光端口 · ') + metric.name}
+            items={localRf ? stageInputs : options.opticalEndpoints} current={target ?? (localRf && stageInputs.length === 1 ? stageInputs[0].value : undefined)}
             onChange={ref => edit({...cfg, observations: cfg.observations.map((item, i) =>
               i === index ? observation(metric, cfg.modelId, linkId, ref) : item)})}/>
           {target && <button onClick={() => locate(target)}>在框图定位端口</button>}
