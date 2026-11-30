@@ -1,4 +1,5 @@
 import { retainWireRoutes } from './wire-routes';
+import { remapAnalysisReferences } from './analysis-references';
 import { portDisplayName } from '../../model/v1/display-names';
 import { boundaryPort } from './module-ports';
 import { moduleName } from './module-name';
@@ -157,6 +158,7 @@ export function groupModule(project: Project, paths: readonly InstancePath[], na
     moduleDefinitions: [...project.moduleDefinitions.map(item => item.id === parent.id ? enclosing : item), group],
     instanceSettings: project.instanceSettings?.map(endpoint),
     namedLinks,
+    ...(project.analyses && { analyses: project.analyses.map(config => remapAnalysisReferences(config, remap)) }),
     layout: {
       ...layout, topology,
       physical: layout?.physical?.map(item => ({ ...endpoint(item), enclosurePath: remap(item.enclosurePath) })),

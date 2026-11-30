@@ -13,13 +13,13 @@ export type SimulationUnit = NumericUnit | 'Vrms' | 'Vpk' | 'Vpp' | 'Hz' | 'W/Hz
 export type SimulationReference = { plane: string; impedanceOhm?: number; powerBasis?: 'per-tone' | 'total' };
 export type RfReference = Required<SimulationReference>;
 type VoltageUnit = 'Vrms' | 'Vpk' | 'Vpp';
-type Failure = 'missing' | 'unsupported' | 'outside-domain' | 'numerical-failure';
+export type SimulationFailureStatus = 'missing' | 'unsupported' | 'outside-domain' | 'numerical-failure';
 type Metadata<U extends SimulationUnit> = { unit: U; reference: SimulationReference; method: string };
 
 type SimulationState =
   | { status: 'ok'; value: number }
   | { status: 'log-zero' }
-  | { status: Failure; reason: string };
+  | { status: SimulationFailureStatus; reason: string };
 export type SimulationResult<U extends SimulationUnit = SimulationUnit> = Metadata<U> & SimulationState;
 
 function result<U extends SimulationUnit>(meta: Metadata<U>, state: SimulationState): SimulationResult<U> {
@@ -33,7 +33,7 @@ function result<U extends SimulationUnit>(meta: Metadata<U>, state: SimulationSt
   return { ...meta, ...state };
 }
 
-export function simulationFailure<U extends SimulationUnit>(meta: Metadata<U>, status: Failure, reason: string): SimulationResult<U> {
+export function simulationFailure<U extends SimulationUnit>(meta: Metadata<U>, status: SimulationFailureStatus, reason: string): SimulationResult<U> {
   return result(meta, { status, reason });
 }
 

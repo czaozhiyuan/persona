@@ -53,7 +53,7 @@ type Diagnostic = {
 };
 
 export function loadedVoltages(power: BudgetMetric<'dBm'>) {
-  if (power.availability === 'unavailable') return { vpk: unavailable('V', power.reason), vrms: unavailable('V', power.reason), vpp: unavailable('V', power.reason) };
+  if (power.availability === 'unavailable') return { vpk: unavailable('V', power.reason, power.failure), vrms: unavailable('V', power.reason, power.failure), vpp: unavailable('V', power.reason, power.failure) };
   const rms = Math.sqrt(50 * 10 ** ((power.value - 30) / 10));
   return { vpk: budgetValue('V', Math.SQRT2 * rms), vrms: budgetValue('V', rms), vpp: budgetValue('V', 2 * Math.SQRT2 * rms) };
 }
@@ -211,12 +211,12 @@ export function createConversionPathBudget(graph: SignalGraph) {
         } else {
           const vPi = resolveEmpiricalValue('V', source.transfer.vPi, query, modulator);
           transmitter = { kind: 'mzm', vPi };
-          modulationDepth = vPi.availability === 'unavailable' ? unavailable('ratio', `RF Vπ：${vPi.reason}`)
-            : powerDbm.availability === 'unavailable' ? unavailable('ratio', powerDbm.reason)
+          modulationDepth = vPi.availability === 'unavailable' ? unavailable('ratio', `RF Vπ：${vPi.reason}`, vPi.failure)
+            : powerDbm.availability === 'unavailable' ? unavailable('ratio', powerDbm.reason, powerDbm.failure)
             : budgetValue('ratio', Math.PI * Math.sqrt(100 * 10 ** ((powerDbm.value - 30) / 10)) / vPi.value);
-          gain = vPi.availability === 'unavailable' ? unavailable('dB', `${showPath(eoInput.instancePath)} RF Vπ：${vPi.reason}`)
-            : conversion.availability === 'unavailable' ? unavailable('dB', `${showPath(pdInput.instancePath)} 光电转换：${conversion.reason}`)
-            : pdPowerDbm.availability === 'unavailable' ? unavailable('dB', pdPowerDbm.reason)
+          gain = vPi.availability === 'unavailable' ? unavailable('dB', `${showPath(eoInput.instancePath)} RF Vπ：${vPi.reason}`, vPi.failure)
+            : conversion.availability === 'unavailable' ? unavailable('dB', `${showPath(pdInput.instancePath)} 光电转换：${conversion.reason}`, conversion.failure)
+            : pdPowerDbm.availability === 'unavailable' ? unavailable('dB', pdPowerDbm.reason, pdPowerDbm.failure)
             : conversion.value === 0 || pdPowerDbm.value === -Infinity ? logZero('dB')
             : budgetValue('dB', 2 * (pdPowerDbm.value - 30) + 20 * Math.log10(Math.PI * Math.abs(conversion.value) / vPi.value));
           if (vPi.availability === 'unavailable') missingAt = eoInput;

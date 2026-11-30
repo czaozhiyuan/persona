@@ -34,7 +34,7 @@ export function resolveEmpiricalValue<Unit extends NumericUnit>(unit: Unit, decl
   if (frequencyGHz === undefined || !Number.isFinite(frequencyGHz)) return unavailable(unit, '需要指定有限的射频频率。');
   const index = value.points.findIndex(([frequency]) => frequency >= frequencyGHz);
   if (index < 0 || frequencyGHz < value.points[0][0]) {
-    return unavailable(unit, `频率 ${frequencyGHz} GHz 超出曲线范围。`);
+    return unavailable(unit, `频率 ${frequencyGHz} GHz 超出曲线范围。`, 'outside-domain');
   }
   const [rightX, rightY] = value.points[index];
   if (frequencyGHz === rightX) return budgetValue(unit, rightY);

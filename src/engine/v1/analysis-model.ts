@@ -1,0 +1,165 @@
+import type { AnalysisConfiguration, AnalysisExcitation, AnalysisObservation, ObservationTarget, ParameterBinding, PointOverride } from '../../model/v1/analysis';
+import { resolveOpticalChannel } from '../../model/v1/channels';
+import type { EndpointRef, PortType, Project } from '../../model/v1/types';
+import { supportsDirection } from '../../model/v1/types';
+import { analysisInputs, analysisPointSnapshot, describeAnalysisParameter, listAnalysisParameters } from './analysis-parameters';
+import type { BudgetMetric } from './budget-metric';
+import { resolveHierarchy } from './hierarchy';
+import { createLinkBudget, type LinkBudgetPoint } from './link-budget';
+import { createOpticalBudget, type OpticalBudget } from './optical-budget';
+import { isRfFrequency } from './rf-budget';
+import { simulationFailure, simulationValue } from './simulation-physics';
+import type { SimulationFailureStatus, SimulationReference, SimulationResult, SimulationUnit } from './simulation-physics';
+
+export type ResultMetadata = {
+  id: string; name: string; unit: SimulationUnit; shape: 'scalar' | 'curve' | 'spectrum';
+  domain: string; reference: SimulationReference; diagnostics: readonly SimulationFailureStatus[];
+};
+type Evaluation = BudgetMetric | { failure: SimulationFailureStatus; reason: string };
+export type AnalysisSettings = { frequencyGHz?: number };
+export type AnalysisModel = {
+  id: string; version: string; capabilities: readonly string[];
+  ports: readonly { role: 'input' | 'output'; type: PortType; description: string }[];
+  parameters: typeof listAnalysisParameters;
+  results: readonly ResultMetadata[];
+  prepare: (project: Project, excitation: AnalysisExcitation, settings: AnalysisSettings) =>
+    (metricId: string, target: ObservationTarget) => Evaluation;
+};
+
+const statuses = ['missing', 'unsupported', 'outside-domain', 'numerical-failure'] as const;
+const metric = (id: string, name: string, unit: SimulationUnit, domain: string, reference: SimulationReference): ResultMetadata =>
+  ({ id, name, unit, domain, reference, shape: 'scalar', diagnostics: statuses });
+const gain = metric('gain', 'Gain', 'dB', 'RF 小信号', { plane: '加载输入至输出', impedanceOhm: 50, powerBasis: 'per-tone' });
+const rfPower = metric('rf-output-power', 'RF 输出功率', 'dBm', 'RF 单音', { plane: '加载输出', impedanceOhm: 50, powerBasis: 'per-tone' });
+const opticalPower = metric('optical-power', '光功率', 'dBm', '标准光通道', { plane: '光端口' });
+const current = metric('pd-current', 'PD 平均电流', 'A', '光电探测', { plane: '探测器光输入' });
+const absent = (reason: string): Evaluation => ({ failure: 'missing', reason });
+const unsupported = (reason: string): Evaluation => ({ failure: 'unsupported', reason });
+const same = (a: EndpointRef, b: EndpointRef) => a.portId === b.portId && JSON.stringify(a.instancePath) === JSON.stringify(b.instancePath);
+
+function opticalReading(budget: OpticalBudget, metricId: string): Evaluation {
+  if (budget.pathIssue) return { failure: budget.pathIssue.status === 'feedback_loop' ? 'unsupported' : 'missing', reason: budget.pathIssue.reason };
+  return metricId === opticalPower.id ? budget.powerDbm : budget.averageCurrent ?? unsupported('此端口没有光电探测模型。');
+}
+
+function prepareLink(project: Project, excitation: AnalysisExcitation, { frequencyGHz }: AnalysisSettings) {
+  const calculator = createLinkBudget(project);
+  const cache = new Map<string, LinkBudgetPoint>();
+  return (metricId: string, target: ObservationTarget): Evaluation => {
+    if (target.kind !== 'link') return unsupported('链路模型需要稳定链路 ID。');
+    const link = project.namedLinks?.find(l => l.id === target.linkId);
+    if (!link?.from || !link.to) return absent('所选链路或其端点已不存在。');
+    if (frequencyGHz === undefined) return absent('缺少分析频率。');
+    if (!Number.isFinite(frequencyGHz)) return { failure: 'numerical-failure', reason: '频率不是有限数值。' };
+    if (!isRfFrequency(frequencyGHz)) return { failure: 'outside-domain', reason: '已有预算适用于 0–67 GHz。' };
+    if (excitation.inputPowerDbm === undefined && (metricId === gain.id || metricId === rfPower.id || !excitation.opticalSources?.length))
+      return absent('请显式提供激励。');
+    let point = cache.get(link.id);
+    if (!point) {
+      point = calculator.calculateNamedLink(link, { ...excitation, frequencyGHz });
+      cache.set(link.id, point);
+    }
+    if (point.kind === 'unresolved') return { failure: ['not_rf','feedback_loop'].includes(point.pathIssue.status) ? 'unsupported' : 'missing', reason: point.pathIssue.reason };
+    if (metricId === gain.id || metricId === rfPower.id) {
+      if (target.endpoint && !same(target.endpoint, link.to)) return unsupported('链路输出指标的端口须对应链路终点。');
+      if (point.kind === 'conversion' && point.diagnostics.some(d => d.code === 'incomplete_conversion')) return unsupported('所选链路没有完整的射频转换段。');
+      return metricId === gain.id ? point.gainDb : point.powerDbm;
+    }
+    if (point.kind !== 'conversion') return unsupported('所选链路没有光电转换段。');
+    const endpoint = target.endpoint;
+    if (!endpoint) return absent('请选择要观测的光端口。');
+    const spans = [...point.segments, ...(point.continuousWave ? [point.continuousWave] : [])];
+    if (metricId === current.id) {
+      const detector = spans.find(s => same(s.pdInput, endpoint));
+      return detector?.averageCurrent ?? unsupported('观测端口不是此路径上的探测器输入。');
+    }
+    const optics = [...spans.map(s => s.optical), point.partialDml?.optical];
+    for (const budget of optics) {
+      const stage = budget?.stages.find(s => same(s.endpoint, endpoint));
+      if (stage) return stage.powerDbm;
+    }
+    const detector = point.segments.find(s => same(s.pdInput, endpoint));
+    return detector?.pdPowerDbm ?? unsupported('观测端口未出现在此链路的光路上。');
+  };
+}
+
+export const analysisModels: readonly AnalysisModel[] = [{
+  id: 'link-budget', version: '1', capabilities: ['rf-link', 'eo-oe-link'],
+  ports: [{ role: 'input', type: 'RF', description: '链路单音激励' }, { role: 'output', type: 'RF', description: '加载输出' },
+    { role: 'input', type: 'OPTICAL', description: '可观测的光输入和探测器' }],
+  parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current], prepare: prepareLink,
+}, {
+  id: 'optical-port', version: '1', capabilities: ['optical-path'],
+  ports: [{ role: 'input', type: 'OPTICAL', description: '指定光源' }, { role: 'output', type: 'OPTICAL', description: '观测光端口' }],
+  parameters: listAnalysisParameters, results: [opticalPower, current],
+  prepare(project, excitation) {
+    const calculator = createOpticalBudget(project);
+    return (metricId, target) => {
+      if (target.kind !== 'port') return unsupported('光端口模型需要端口引用。');
+      const sources = excitation.opticalSources ?? [];
+      if (!sources.length) return absent('请指定一个光源。');
+      if (sources.length !== 1) return unsupported('单路径光预算需要唯一的激励光源。');
+      return opticalReading(calculator.calculateLocal({ source: sources[0], to: target.endpoint }), metricId);
+    };
+  },
+}];
+
+function excitationProblem(hierarchy: ReturnType<typeof resolveHierarchy>, excitation: AnalysisExcitation): Evaluation | undefined {
+  if (excitation.inputPowerDbm !== undefined && !Number.isFinite(excitation.inputPowerDbm)) return { failure: 'numerical-failure', reason: '射频激励功率不是有限数值。' };
+  for (const { endpoint, powerDbm, channelId } of excitation.opticalSources ?? []) {
+    const definition = hierarchy.resolveInstance(endpoint.instancePath)?.definition;
+    const port = definition?.ports.find(p => p.id === endpoint.portId);
+    if (!port) return absent('光源引用失效：' + JSON.stringify(endpoint));
+    if (port.type !== 'OPTICAL' || !supportsDirection(port.direction, definition?.kind === 'module' ? 'in' : 'out'))
+      return unsupported('光源需要器件的光输出或模块的光输入端口：' + JSON.stringify(endpoint));
+    if (channelId !== undefined && !resolveOpticalChannel(channelId)) return { failure: 'outside-domain', reason: '光源使用未知通道：' + channelId };
+    if (powerDbm !== undefined && !Number.isFinite(powerDbm)) return { failure: 'numerical-failure', reason: '光源激励功率不是有限数值。' };
+  }
+}
+
+type PointDiagnostic = { status: SimulationFailureStatus; reason: string; location: string;
+  binding?: ParameterBinding; origin?: ParameterBinding; observation?: AnalysisObservation };
+export function solveAnalysisPoint(project: Project, config: AnalysisConfiguration, overrides: readonly PointOverride[] = []) {
+  const results: { observation: AnalysisObservation; result: SimulationResult }[] = [];
+  const diagnostics: PointDiagnostic[] = [];
+  const model = analysisModels.find(m => m.id === config.modelId && m.version === config.modelVersion);
+  if (!model) {
+    diagnostics.push({ status: 'unsupported', location: config.id, reason: '未知分析模型或版本：' + config.modelId + '/' + config.modelVersion });
+    return { results, diagnostics };
+  }
+  const point = analysisPointSnapshot(analysisInputs(project), overrides);
+  for (const d of point.diagnostics) diagnostics.push({ ...d, location: JSON.stringify(d.binding) });
+  if (diagnostics.length) return { results, diagnostics };
+  const hierarchy = resolveHierarchy(point.snapshot);
+  for (const binding of config.scanParameters ?? []) {
+    const info = describeAnalysisParameter(hierarchy, binding);
+    if (!info || !info.scannable) diagnostics.push({ status: info ? 'unsupported' : 'missing', location: JSON.stringify(binding), binding, origin: info?.origin,
+      reason: info?.mapped ? '参数受上级映射控制：' + JSON.stringify(info.origin) : '扫描绑定已失效或不支持标量扫描。' });
+  }
+  if (diagnostics.length) return { results, diagnostics };
+  const excitation = config.excitation ?? {};
+  const invalid = excitationProblem(hierarchy, excitation);
+  const evaluate = model.prepare(point.snapshot, excitation, config);
+  for (const observation of config.observations) {
+    const { target, metricId } = observation;
+    const location = JSON.stringify(target);
+    const metadata = model.results.find(r => r.id === metricId);
+    if (!metadata) {
+      diagnostics.push({ status: 'unsupported', location, observation, reason: '未知指标：' + metricId });
+      continue;
+    }
+    const meta = { unit: metadata.unit, reference: { ...metadata.reference, plane: metadata.reference.plane + ' ' + location },
+      method: model.id + '/' + model.version + '/' + metricId };
+    const e = target.endpoint;
+    const lost = e && !hierarchy.resolveInstance(e.instancePath)?.definition.ports.some(p => p.id === e.portId);
+    const reading = invalid ?? (lost ? absent('观测端口已不存在。') : evaluate(metricId, target));
+    let result: SimulationResult;
+    if (!('availability' in reading)) result = simulationFailure(meta, reading.failure, reading.reason);
+    else if (reading.availability === 'unavailable') result = simulationFailure(meta, reading.failure ?? 'missing', reading.reason);
+    else if (reading.value === -Infinity && (metadata.unit === 'dB' || metadata.unit === 'dBm')) result = { ...meta, status: 'log-zero' };
+    else result = simulationValue(meta, reading.value);
+    results.push({ observation, result });
+    if ('reason' in result) diagnostics.push({ status: result.status, reason: result.reason, location, observation });
+  }
+  return { results, diagnostics };
+}

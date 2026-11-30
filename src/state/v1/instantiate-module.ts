@@ -3,8 +3,9 @@ import { moduleName } from './module-name';
 import type { ResolvedInstance } from '../../engine/v1/hierarchy';
 import { resolveHierarchy } from '../../engine/v1/hierarchy';
 import { copyDefinitionTree } from './copy-definition-tree';
+import { analysisViaKey, copyAnalysisConfigurations } from './analysis-references';
 import type { InstancePath, Project, TopologyWireRoute, WireRef } from '../../model/v1/types';
-import type { Connection, CableBundle, LocalEndpointRef } from '../../model/v1/topology';
+import type { Connection, CableBundle, LocalEndpointRef, NamedLink } from '../../model/v1/topology';
 import { wireRouteKey } from '../../model/v1/wire-route';
 import { editModule, moveTopologyNodes } from './topology-edits';
 
@@ -53,6 +54,7 @@ export function pasteTopologyObjects(project: Project, snapshot: Project, roots:
   const connections: Connection[] = [];
   const bundles: CableBundle[] = [];
   const routes: TopologyWireRoute[] = [];
+  const copiedVia = new Map<string, NonNullable<NamedLink['via']>[number]>();
   const sourceRoutes = new Map(snapshot.layout?.topologyWireRoutes?.map(r => [wireRouteKey(r.modulePath, r.wire), r]));
   for (const { path, slots, routeOffset } of groups.values()) {
     const parent = hierarchy.resolveInstance(path)!.definition;
@@ -70,6 +72,7 @@ export function pasteTopologyObjects(project: Project, snapshot: Project, roots:
       if (!from || !to) continue;
       const id = nextId();
       connections.push({ ...c, id, from, to });
+      copiedVia.set(analysisViaKey({ scopePath: path, connectionId: c.id }), { scopePath: destination, connectionId: id });
       copyRoute({ kind: 'connection', id: c.id }, { kind: 'connection', id });
     }
     for (const bundle of parent.cableBundles ?? []) {
@@ -80,8 +83,10 @@ export function pasteTopologyObjects(project: Project, snapshot: Project, roots:
       if (!cores.length) continue;
       const id = nextId();
       bundles.push({ ...bundle, id, cores });
-      for (const core of cores) copyRoute({ kind: 'core', id: core.id, bundleId: bundle.id },
-        { kind: 'core', id: core.id, bundleId: id });
+      for (const core of cores) {
+        copiedVia.set(analysisViaKey({ scopePath: path, bundleId: bundle.id, coreId: core.id }), { scopePath: destination, bundleId: id, coreId: core.id });
+        copyRoute({ kind: 'core', id: core.id, bundleId: bundle.id }, { kind: 'core', id: core.id, bundleId: id });
+      }
     }
   }
   if (connections.length || bundles.length) project = editModule(project, owner.id, module => ({ ...module,
@@ -90,6 +95,7 @@ export function pasteTopologyObjects(project: Project, snapshot: Project, roots:
   }));
   if (routes.length) project = { ...project, layout: { ...project.layout,
     topologyWireRoutes: [...(project.layout?.topologyWireRoutes ?? []), ...routes] } };
+  project = copyAnalysisConfigurations(project, snapshot, roots, destination, copiedVia, nextId);
   return moveTopologyNodes(project, roots.flatMap(root => root.position
     ? [{ instancePath: [...destination, root.id], ...root.position }] : []));
 }
