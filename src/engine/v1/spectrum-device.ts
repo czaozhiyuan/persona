@@ -1,4 +1,5 @@
 import { coherentDevices } from './coherent-devices';
+import { modulatorModels } from './complex-modulator';
 import type { EndpointRef, InstancePath } from '../../model/v1/types';
 import type { describeAnalysisParameter } from './analysis-parameters';
 import type { ResolvedInstance } from './hierarchy';
@@ -16,6 +17,8 @@ export type DeviceEvaluation = {
   instance: ResolvedInstance;
   parameters: readonly EffectiveSpectrumParameter[];
   inputs: ReadonlyMap<string, DeviceSignal>;
+  connectedInputs?: ReadonlySet<string>;
+  reportDrive?: (drive: RfDrivePower) => void;
   sources: ReadonlyMap<string, DeviceSignal>;
   diagnose?: (portId: string, reason: string) => void;
 };
@@ -26,7 +29,7 @@ export type SpectrumDeviceModel = {
   evaluate(context: DeviceEvaluation): ReadonlyMap<string, DeviceSignal>;
 };
 export type SourceSignal = { endpoint: EndpointRef; signal: DeviceSignal };
-export const spectrumCatalogVersion = 'device-spectrum/2';
+export const spectrumCatalogVersion = 'device-spectrum/3';
 export const explicitSpectrumSource: SpectrumDeviceModel = {
   id:'explicit-output-source', version:'1',
   matches: ({definition}, sources) => sources.size > 0 &&
@@ -36,7 +39,7 @@ export const explicitSpectrumSource: SpectrumDeviceModel = {
   evaluate: ({sources}) => sources,
 };
 /** The worker and in-process engine use the same versioned, statically bundled models. */
-export const spectrumDeviceModels: readonly SpectrumDeviceModel[] = [explicitSpectrumSource, ...coherentDevices];
+export const spectrumDeviceModels: readonly SpectrumDeviceModel[] = [explicitSpectrumSource, ...coherentDevices, ...modulatorModels];
 export type SpectrumLimits = { maxInstances: number; maxPorts: number; maxWires: number; maxLines: number; maxRunMs: number };
 export const defaultSpectrumLimits: SpectrumLimits = {
   maxInstances: 20_000, maxPorts: 100_000, maxWires: 200_000, maxLines: 100_000, maxRunMs: 30_000,
@@ -59,7 +62,8 @@ export function spectrumLimits(request: SpectrumRequest): SpectrumLimits {
   return limits;
 }
 export type SpectrumDiagnostic = { status: SimulationFailureStatus; instancePath: InstancePath; portId?: string; reason: string };
-export type DeviceLog = { instancePath: InstancePath; modelId?: string; modelVersion?: string; status: 'computed' | 'failed' };
+export type RfDrivePower = { ports: {id:string; impedanceOhm:number; powerW:number}[]; totalPowerW:number };
+export type DeviceLog = { instancePath: InstancePath; modelId?: string; modelVersion?: string; status: 'computed' | 'failed'; rfDrive?:RfDrivePower };
 export type SpectrumProgress = { completed: number; total: number; device: DeviceLog };
 export type SpectrumRun = {
   diagnostics: SpectrumDiagnostic[]; devices: DeviceLog[];

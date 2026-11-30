@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analysisModels, isLocalDistortion } from '../../../engine/v1/analysis-model';
+import { fieldAnalysisId } from '../../../engine/v1/field-reading';
+import SpectrumWorker from '../../../engine/v1/spectrum.worker?worker&inline';
 import { createAnalysisSweepRunner, prepareSweep, maxGridPoints, sweepExcitations } from '../../../engine/v1/analysis-sweep';
 import { maxSweepReadings } from '../../../engine/v1/sweep-sampling';
 import { signalPortKey } from '../../../engine/v1/signal-graph';
@@ -107,7 +109,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
           continue;
         }
         setComparisonStatus('正在按快照重算对比曲线…');
-        replay = createAnalysisSweepRunner(createProjectStore(capture.project));
+        replay = createAnalysisSweepRunner(createProjectStore(capture.project), () => new SpectrumWorker());
         const task = replay.start(prepared.definition);
         replayTask.current = task;
         await task.done;
@@ -137,7 +139,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const active = useRef<SweepTask>(undefined);
   const restore = useRef(!!stored);
   useEffect(() => {
-    runner.current = createAnalysisSweepRunner(store);
+    runner.current = createAnalysisSweepRunner(store, () => new SpectrumWorker());
     return () => {
       active.current = undefined;
       runner.current?.dispose();
@@ -304,15 +306,17 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   function chooseModel(modelKey: string) {
     setEmptyTarget(undefined);
     const m = analysisModels.find((m) => m.id + '/' + m.version === modelKey)!;
-    const local = m.id === 'optical-port';
+    const field = m.id === fieldAnalysisId;
+    const local = m.id === 'optical-port' || field;
     const selected = local ? (endpoint ?? options.opticalEndpoints[0]?.value) : linkOpticalPort(options, link);
     const src = source ?? (options.opticalSources[0] && { endpoint: options.opticalSources[0].value });
     edit({
       ...cfg,
       modelId: m.id,
       modelVersion: m.version,
+      ...(field && { figure:{...f,axis:'frequencyGHz' as const,second:undefined}, scanParameters:undefined }),
       observations: [observation(m.results[0], m.id, linkId, selected)],
-      excitation: local
+      excitation: field ? {} : local
         ? { ...cfg.excitation, opticalSources: src ? [src] : [] }
         : { ...cfg.excitation, inputPowerDbm: cfg.excitation?.inputPowerDbm ?? 0 },
     });
@@ -363,7 +367,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               </option>
             )}
             <optgroup label="分析激励">
-              {Object.entries(sweepExcitations).map(([id, x]) => (
+              {Object.entries(sweepExcitations).filter(([axis])=>cfg.modelId!==fieldAnalysisId || axis==='frequencyGHz').map(([id, x]) => (
                 <option key={id} value={id}>
                   {x.name} ({x.unit})
                 </option>
@@ -499,14 +503,16 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               onChange={(e) => edit({ ...cfg, customWavelengthNm: e.target.value === '' ? undefined : Number(e.target.value) })} />
           </label>
         )}
-        <EndpointSelect
+        {cfg.modelId===fieldAnalysisId && <label>观察拍频 (GHz)<input type="number" step="any" min="0"
+          value={cfg.frequencyGHz ?? ''} onChange={e=>edit({...cfg,frequencyGHz:e.target.value==='' ? undefined : e.target.valueAsNumber})}/></label>}
+        {cfg.modelId!==fieldAnalysisId && <EndpointSelect
           label="激励光源"
           items={options.opticalSources}
           current={source?.endpoint}
           onChange={(ref) => {
             edit({ ...cfg, excitation: { ...cfg.excitation, opticalSources: ref ? [{ endpoint: ref }] : [] } });
           }}
-        />
+        />}
         {source && (
           <div
             onChange={(e) => {

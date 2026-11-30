@@ -31,17 +31,17 @@ function channelLookup(ids: readonly string[]) {
     return center && Math.abs(center.hz - hz) <= tolerance ? center.id : undefined;
   };
 }
-function quantity({ instance }: Context, unit: NumericUnit, ref: Declaration, channelId?: OpticalChannelId) {
+export function quantity({ instance }: Context, unit: NumericUnit, ref: Declaration, channelId?: OpticalChannelId, frequencyGHz?: number) {
   if (ref?.kind === 'parameter') {
     const definition = instance.definition.parameters?.find(p => p.id === ref.parameterId);
     if (definition && (definition.kind !== 'numeric' || definition.unit !== unit))
       throw new SpectrumError('outside-domain', '模型参数 ' + ref.parameterId + ' 需要单位 ' + unit);
   }
-  const metric = resolveEmpiricalValue(unit, ref, { channelId }, instance);
+  const metric = resolveEmpiricalValue(unit, ref, { channelId, frequencyGHz }, instance);
   if (metric.availability !== 'available') throw new SpectrumError(metric.failure ?? 'missing', metric.reason);
   return metric.value;
 }
-function opticalResponse(ctx: Context, unit: 'dBm' | 'dB', ref: Declaration) {
+export function opticalResponse(ctx: Context, unit: 'dBm' | 'dB', ref: Declaration) {
   const value = ref?.kind === 'parameter' ? ctx.instance.parameters.get(ref.parameterId)?.value : ref;
   if (value && typeof value !== 'string' && value.kind === 'channelTable') {
     const lookup = channelLookup(Object.keys(value.values));
@@ -65,7 +65,7 @@ function lossFactor(lossDb: number) {
   if (lossDb < 0) throw new SpectrumError('outside-domain', '无源模型的功率损耗须非负。');
   return 10 ** (-lossDb / 20);
 }
-function phasor(turns: number): Complex {
+export function phasor(turns: number): Complex {
   const t = finite(turns) % 1;
   if (t === 0) return { re: 1, im: 0 };
   if (Math.abs(t) === 0.5) return { re: -1, im: 0 };

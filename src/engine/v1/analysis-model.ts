@@ -10,6 +10,8 @@ import { createLinkBudget, type LinkBudgetPoint } from './link-budget';
 import { createOpticalBudget, type OpticalBudget } from './optical-budget';
 import { distortionMethod } from './distortion-budget';
 import { prepareDsbDispersion } from './dsb-dispersion';
+import { fieldAnalysisId, prepareFieldReading } from './field-reading';
+import type { SpectrumRun } from './spectrum-device';
 import { isRfFrequency } from './rf-budget';
 import { simulationFailure, simulationValue } from './simulation-physics';
 import type { SimulationFailureStatus, SimulationReference, SimulationResult, SimulationUnit } from './simulation-physics';
@@ -20,7 +22,8 @@ export type ResultMetadata = {
 };
 type InputProblem = { failure: SimulationFailureStatus; reason: string };
 type Evaluation = BudgetMetric | InputProblem;
-export type AnalysisSettings = Pick<AnalysisConfiguration, 'frequencyGHz' | 'customWavelengthNm'>;
+export type AnalysisSettings = Pick<AnalysisConfiguration, 'frequencyGHz' | 'customWavelengthNm'> &
+  { observations?: AnalysisConfiguration['observations']; fieldRun?: SpectrumRun };
 export type AnalysisModel = {
   id: string; name: string; version: string; capabilities: readonly string[];
   ports: readonly { role: 'input' | 'output'; type: PortType; description: string }[];
@@ -148,6 +151,11 @@ export const analysisModels: readonly AnalysisModel[] = [{
     { role: 'input', type: 'OPTICAL', description: '可观测的光输入和探测器' }],
   parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth, ...noiseMetrics, ...distortionMetrics], prepare: prepareLink,
 }, {
+  id: fieldAnalysisId, name:'复光场调制', version:'1', capabilities:['field-spectrum'],
+  ports:[{role:'output',type:'OPTICAL',description:'工程复光场观察端口'}], parameters:listAnalysisParameters, prepare:prepareFieldReading,
+  results:[metric('field-power','平均光功率','W','复光场积分功率','OPTICAL',{plane:'观察光端口'}),
+    metric('field-beat','光强拍频峰值','W','正频为双边 Fourier 系数模的两倍，直流为平均功率','OPTICAL',{plane:'观察光端口'})],
+}, {
   id: 'optical-port', name: '局部光功率', version: '1', capabilities: ['optical-path'],
   ports: [{ role: 'input', type: 'OPTICAL', description: '指定光源' }, { role: 'output', type: 'OPTICAL', description: '观测光端口' }],
   parameters: listAnalysisParameters, results: [opticalPower, current],
@@ -199,7 +207,7 @@ export function observationMetadata(model: AnalysisModel, metadata: ResultMetada
 
 type PointDiagnostic = { status: SimulationFailureStatus; reason: string; location: string;
   binding?: ParameterBinding; origin?: ParameterBinding; observation?: AnalysisObservation };
-export function solveAnalysisPoint(project: Project, config: AnalysisConfiguration, overrides: readonly PointOverride[] = []) {
+export function solveAnalysisPoint(project: Project, config: AnalysisConfiguration, overrides: readonly PointOverride[] = [], fieldRun?: SpectrumRun) {
   const results: { observation: AnalysisObservation; result: SimulationResult }[] = [];
   const diagnostics: PointDiagnostic[] = [];
   const model = analysisModels.find(m => m.id === config.modelId && m.version === config.modelVersion);
@@ -219,7 +227,7 @@ export function solveAnalysisPoint(project: Project, config: AnalysisConfigurati
   if (diagnostics.length) return { results, diagnostics };
   const excitation = config.excitation ?? {};
   const invalid = excitationProblem(hierarchy, excitation);
-  const evaluate = model.prepare(point.snapshot, excitation, config);
+  const evaluate = model.prepare(point.snapshot, excitation, fieldRun ? {...config,fieldRun} : config);
   for (const observation of config.observations) {
     const { target, metricId } = observation;
     const location = JSON.stringify(target);

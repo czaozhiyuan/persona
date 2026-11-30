@@ -3,7 +3,7 @@ import { describeAnalysisParameter } from './analysis-parameters';
 import { signalPortKey } from './signal-graph';
 import { compileSpectrumGraph, type SpectrumNode, type SpectrumVertex } from './spectrum-graph';
 import { signalProblem, signalSize, spectrumDeviceModels } from './spectrum-device';
-import type { DeviceSignal, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumProgress, SpectrumRequest, SpectrumRun } from './spectrum-device';
+import type { DeviceSignal, RfDrivePower, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumProgress, SpectrumRequest, SpectrumRun } from './spectrum-device';
 import { multiply, SpectrumError } from './discrete-fourier';
 
 function signalAt(pin: SpectrumVertex) {
@@ -73,6 +73,7 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
   }
   for (const node of dependencyOrder(nodes,diagnostics)) {
     const {instance,model} = node;
+    let rfDrive: RfDrivePower | undefined;
     const inputs = new Map<string,DeviceSignal>();
     if (!node.invalid && model) {
       for (const p of node.ports) {
@@ -93,6 +94,8 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
           const parameters = (instance.definition.parameters ?? []).map(p => describeAnalysisParameter(hierarchy,
             {instancePath:instance.instancePath,parameterId:p.id})!);
           const outputs = model.evaluate({instance,inputs,parameters,sources:node.sources,
+            connectedInputs: new Set(node.ports.filter(p => p.role?.role === 'in' && !p.net!.floatingInput).map(p => p.port.id)),
+            reportDrive: drive => { rfDrive=drive; },
             diagnose: (portId, reason) => issue({ instancePath: instance.instancePath, portId }, reason, 'unsupported') });
           const pins = node.ports.filter(p=>p.role?.role === 'out');
           for (const id of outputs.keys()) if (ports.get(signalPortKey({instancePath:instance.instancePath,portId:id}))?.role?.role !== 'out') {
@@ -114,7 +117,7 @@ export function runSpectrumGraph(project: Project, request: SpectrumRequest, mod
       }
     }
     const device = {instancePath:instance.instancePath,...(model && {modelId:model.id,modelVersion:model.version}),
-      status:node.invalid ? 'failed' as const : 'computed' as const};
+      status:node.invalid ? 'failed' as const : 'computed' as const, ...(!node.invalid && rfDrive && {rfDrive})};
     result.devices.push(device);
     progress?.({completed:result.devices.length,total:nodes.length,device});
   }
