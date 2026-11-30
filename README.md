@@ -17,7 +17,7 @@ npm run build:v1
 Get-FileHash artifacts/v1/persona-v1.html -Algorithm SHA256
 ```
 
-`artifacts/v1/` 包含 `persona-v1.html`、两份示例 JSON、第三方声明、`build-info.json` 和 `persona-v1.html.sha256`。构建信息记录源提交、工作树状态、最终 HTML 和示例文件的大小与 SHA256。HTML 内嵌运行资源及第三方声明，校验值以完成打包后的文件为准。
+`artifacts/v1/` 包含 `persona-v1.html`、示例工程 JSON 与复光场示例目录 `field/`、第三方声明、`build-info.json` 和 `persona-v1.html.sha256`。构建信息记录源提交、工作树状态、最终 HTML 和示例文件的大小与 SHA256。HTML 内嵌运行资源及第三方声明，校验值以完成打包后的文件为准。
 
 将 `persona-v1.html` 单独复制到空目录，停止开发服务器并断网，用 Windows Chrome 或 Edge 直接打开。页签标题应为「persona · V1 工作台」。可直接加载内置完整示例。若要打开外部工程，点击顶栏「打开工程 JSON」选择文件。
 
@@ -66,6 +66,10 @@ Get-FileHash artifacts/v1/persona-v1.html -Algorithm SHA256
 3. **纯射频与直流供电。** 选择「两级纯射频链路预算（pure-rf）」，输入 `−20 dBm`，总增益、输出和级联噪声系数 应为 **15.0 dB、−5.0 dBm、3.6 dB**。「计算 → 直流供电预算」中，`TX_A / dc-converter` 的 4 W 输出负载以效率 0.8 折算为 5 W 输入，加 3 W 直供负载，`TX_A / dc-supply` 总需求 **8.0 W**，额定 **7.0 W**，超载 **1.0 W**。在「发射机箱 A」的右侧属性栏中把「直供负载功耗」的实例覆盖设为 2 W，A 的需求变为 7.0 W，B 保持 8.0 W。
 4. **布局与往返。** 在「机箱布局」选「发射机箱 A」和已放置的「调制器（MZM）」，把 X 从 20 改为 25 mm 并保存位置。通过顶栏按钮保存和重开下载的 JSON。调制器的 X 坐标 应仍为 25 mm，逻辑接线与坐标保留；复算使用器件参数及已保存的试算条件。
 5. **独立发射端。** 打开 `v1-tx-only.json`，`tx-only` 显示尚未连接。在「计算 → 局部光功率」选「外部供光的电光路径」，选电光转换边界 `TX_A / mzm · RF_IN → OUT`、目标 `TX_A · OPT_OUT`、输出通道 `DWDM_CH28`。结果为 **0.0 dBm**。保存并重新打开后，`TEST_OUT` 仍开放，`tx-only` 仍只有起点。
+
+### 复光场示例
+
+打开构建目录 `field/` 中的工程，进入「参数计算 → 扫描与 Figure」，选择已保存分析后运行。八个工程覆盖 MZM 小信号增益、二／四／八倍频、双音和差频、全通及上下路微环、DSB 与 SSB 色散对照。输入参考面、目标和最大杂散、误差标准及复算命令见[复光场示例说明](examples/field/README.md)。
 
 ### 解析迁移示例
 
