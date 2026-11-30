@@ -15,7 +15,7 @@ type Role = keyof typeof roles;
 
 const labels = {
   responsivity: '响应度', slope: 'K', vPi: 'Vπ', depth: '调制深度',
-  gain: '增益', opticalGain: '光增益', intrinsicLoss: '最大透过插损', quadratureLoss: '正交损耗',
+  gain: '增益', opticalGain: '光增益', intrinsicLoss: '最大透过插损', biasTransmission: '偏置透过增益',
   averageCurrent: '平均光电流', conversionGain: '转换段增益', linkGain: '链路增益',
   receiveMargin: '接收余量',
 } as const;
@@ -98,7 +98,7 @@ export function linkAnnotations(graph: SignalGraph, path?: PathResult, point?: L
       }
       if (incoming?.opticalLoss) {
         metric(endpoint, 'intrinsicLoss', incoming.opticalLoss.intrinsicLossDb, stage.channelId);
-        metric(endpoint, 'quadratureLoss', incoming.opticalLoss.quadratureLossDb, stage.channelId);
+        metric(endpoint, 'biasTransmission', incoming.opticalLoss.biasTransmissionDb, stage.channelId);
       } else if (incoming?.edge.source.kind === 'transfer' || incoming?.edge.source.kind === 'switchRoute') {
         const inputChannel = incoming.edge.channels.kind === 'convert' ? incoming.edge.channels.fromChannelId : stage.channelId;
         metric(endpoint, 'opticalGain', incoming.gainDb, inputChannel);

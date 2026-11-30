@@ -1,4 +1,5 @@
 import { portDisplayName } from '../labels';
+import { dmlMode } from '../../../engine/v1/modulator-working-point';
 import { hasReceiverValue, loadedResponse, receiverMode } from '../../../engine/v1/receiver-response';
 import type { Detector } from '../../../engine/v1/receiver-response';
 import { resolveEmpiricalValue } from '../../../engine/v1/empirical-value';
@@ -22,6 +23,15 @@ export function receiverParameterVisible(instance: ResolvedInstance, parameterId
     && 'parameterId' in value && value.parameterId === parameterId;
   let inactive = false;
   for (const transfer of definition.transfers ?? []) {
+    if (transfer.kind === 'dml') {
+      const mode = dmlMode(transfer.mode, instance);
+      if (references(transfer.mode)) return true;
+      const measured = [transfer.modulationSlope, definition.ports.find(p => p.id === transfer.toPortId)?.opticalEmitter?.powerDbm];
+      const current = [transfer.biasCurrent, transfer.thresholdCurrent, transfer.slopeEfficiency];
+      if (mode && (mode === 'measured' ? measured : current).some(references) || (mode === 'current' && references(transfer.currentDrive))) return true;
+      if ([...measured, ...current, transfer.currentDrive].some(references)) inactive = true;
+      continue;
+    }
     if (transfer.kind !== 'oe') {
       if (Object.values(transfer).some(references)) return true;
       continue;

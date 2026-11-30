@@ -15,6 +15,8 @@ export type DcLoad = { portId: string; powerW?: DcValue };
 export type OpticalRoute = PortPair & ChannelFilter & { gainDb?: Quantity<OpticalValue> };
 
 export type OpticalEmitter = { powerDbm?: Quantity<OpticalValue> };
+export const dmlModes = ['measured', 'current', 'direct50'] as const;
+export type DmlMode = typeof dmlModes[number];
 export const receiverModes = ['external50', 'parallel50', 'active50'] as const;
 export type ReceiverMode = typeof receiverModes[number];
 
@@ -38,8 +40,11 @@ export type Transfer =
     supplyPortId?: string;
     insertionLossDb?: Quantity<OpticalValue>;
     vPi?: Quantity<RfValue>;
+    biasDeg?: Quantity<FixedValue>;
   })
-  | (PortPair & ChannelFilter & { kind: 'dml'; modulationSlope?: Quantity<RfValue> })
+  | (PortPair & ChannelFilter & { kind: 'dml'; modulationSlope?: Quantity<RfValue>; mode?: Quantity<DmlMode>;
+    biasCurrent?: Quantity<FixedValue>; thresholdCurrent?: Quantity<FixedValue>; slopeEfficiency?: Quantity<FixedValue>;
+    currentDrive?: Quantity<RfValue> })
   | (PortPair & ChannelFilter & {
     kind: 'oe';
     receiver?: Quantity<ReceiverMode>;

@@ -2,7 +2,8 @@ import { editablePortName, portDisplayName, portTypeLabels } from '../labels';
 import { useState } from 'react';
 import { receiverMode } from '../../../engine/v1/receiver-response';
 import { usesReceiverField } from './receiver-properties';
-import { receiverModes } from '../../../model/v1/device';
+import { dmlModes, receiverModes } from '../../../model/v1/device';
+import { dmlMode } from '../../../engine/v1/modulator-working-point';
 import { resolveEmpiricalValue } from '../../../engine/v1/empirical-value';
 import type { ResolvedInstance } from '../../../engine/v1/hierarchy';
 import { transferTypes } from '../../../model/v1/validate-device';
@@ -38,7 +39,7 @@ export function readPort(data: FormData, port: PortDefinition): PortDefinition {
     ...port, name, type, direction, channelIds,
     inputRating: sameRating ? previousRating : inputRating,
     opticalEmitter: type === 'OPTICAL' && supportsDirection(direction, 'out') && data.get('emitter') === 'yes'
-      ? { powerDbm: readQuantity(data, 'sourcePower', opticalKinds) } : undefined,
+      ? { powerDbm: data.has('sourcePowerKind') ? readQuantity(data, 'sourcePower', opticalKinds) : port.opticalEmitter?.powerDbm } : undefined,
     inputVoltageV: direction === 'in' ? voltage : undefined,
     outputVoltageV: direction === 'out' ? voltage : undefined,
     supplyCapacity: isPowerPort(type) && type === port.type && direction === 'out' && data.has('supplyCapacity') ? readSupplyCapacity(data) : undefined,
@@ -106,11 +107,17 @@ export function PortParameterFields({ port, occurrence, draft = false }: {
 function EmitterFields({ port, occurrence, draft }: { port: PortDefinition; occurrence: ResolvedInstance; draft: boolean }) {
   const [enabled, setEnabled] = useState(!!port.opticalEmitter);
   const active = draft ? enabled : !!port.opticalEmitter;
+  const modes = occurrence.definition.kind === 'component' ? occurrence.definition.transfers?.flatMap(t =>
+    t.kind === 'dml' && t.toPortId === port.id ? [dmlMode(t.mode, occurrence)] : []) ?? [] : [];
+  const measured = !modes.length || modes.includes('measured');
   return <>
     <label>光源端口<select name="emitter" value={active ? 'yes' : ''} onChange={event => setEnabled(event.target.value === 'yes')}>
       <option value="">普通光输出</option><option value="yes">连续光源输出</option>
     </select></label>
-    {active && <QuantityField name="sourcePower" label="平均信号光功率" unit="dBm" kinds={opticalKinds}
+    {active && modes.includes(undefined) && <p>DML 工作点模式未设置。</p>}
+    {active && modes.length > 1 && <p>多条 DML 转换共用此输出，可从对应 RF 输入的命名链路查看工作点。</p>}
+    {active && !measured && modes.some(m => m === 'current' || m === 'direct50') && <p>平均信号光功率由 DML 电流工作点计算。</p>}
+    {active && measured && <QuantityField name="sourcePower" label="平均信号光功率" unit="dBm" kinds={opticalKinds}
       value={port.opticalEmitter?.powerDbm} parameters={occurrence.definition.parameters ?? []} />}
   </>;
 }
@@ -139,6 +146,11 @@ function PortVoltage({ port, occurrence, draft }: { port: PortDefinition; occurr
   </>;
 }
 
+function readDmlMode(value: string) {
+  return value.startsWith('param:') ? { kind: 'parameter' as const, parameterId: value.slice(6) }
+    : dmlModes.find(mode => mode === value);
+}
+
 function readReceiver(value: string) {
   return value.startsWith('param:') ? { kind: 'parameter' as const, parameterId: value.slice(6) }
     : receiverModes.find(mode => mode === value);
@@ -157,8 +169,13 @@ export function readTransfer(data: FormData, transfer: Transfer): Transfer {
     case 'optical': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'),
       gainDb: readQuantity(data, 'gain', opticalKinds), insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds) };
     case 'eo': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), supplyPortId: choice(data, 'supply') || undefined,
-      insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds), vPi: readQuantity(data, 'vPi', rfKinds) };
-    case 'dml': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), modulationSlope: readQuantity(data, 'slope', rfKinds) };
+      insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds), vPi: readQuantity(data, 'vPi', rfKinds), biasDeg: readQuantity(data, 'biasDeg', ['fixed']) };
+    case 'dml': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), mode: readDmlMode(choice(data, 'dmlMode')),
+      modulationSlope: data.has('slopeKind') ? readQuantity(data, 'slope', rfKinds) : transfer.modulationSlope,
+      biasCurrent: data.has('biasCurrentKind') ? readQuantity(data, 'biasCurrent', ['fixed']) : transfer.biasCurrent,
+      thresholdCurrent: data.has('thresholdCurrentKind') ? readQuantity(data, 'thresholdCurrent', ['fixed']) : transfer.thresholdCurrent,
+      slopeEfficiency: data.has('slopeEfficiencyKind') ? readQuantity(data, 'slopeEfficiency', ['fixed']) : transfer.slopeEfficiency,
+      currentDrive: data.has('currentDriveKind') ? readQuantity(data, 'currentDrive', rfKinds) : transfer.currentDrive };
     case 'oe': {
       return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), receiver: readReceiver(choice(data, 'receiver')),
         responsivity: data.has('responsivityKind') ? readQuantity(data, 'responsivity', opticalKinds) : transfer.responsivity,
@@ -198,6 +215,13 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
     : new Set([reference]);
   const [mode] = modes;
   const mixed = modes.size > 1 || (!!draft && typeof reference === 'object');
+  const dml = transfer.kind === 'dml' ? transfer.mode : undefined;
+  const [driveSelection, setDriveSelection] = useState(typeof dml === 'object' ? 'param:' + dml.parameterId : dml ?? 'measured');
+  const driveRef = readDmlMode(driveSelection);
+  const drives = typeof driveRef === 'object'
+    ? new Set(occurrences.filter(item => item.definition.id === definition.id).map(item => dmlMode(driveRef, item)))
+    : new Set([driveRef]);
+  const allDrives = !!draft && typeof driveRef === 'object';
   const [inputType, outputType] = transferTypes[transfer.kind];
   const inputPorts = definition.ports.filter(port => supportsDirection(port.direction, 'in') && port.type === inputType);
   const outputPorts = definition.ports.filter(port => supportsDirection(port.direction, 'out') && port.type === outputType);
@@ -242,18 +266,31 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
         onCurveApply={draft ? undefined : nfDb => saveCurve({ ...transfer, nfDb })} />
     </>}
     {transfer.kind === 'dml' && <>
-      <QuantityField name="slope" label="加载 50 Ω 的直调系数 K(f)" unit="W/V" kinds={rfKinds}
+      <label>DML 工作点模式<select name="dmlMode" value={driveSelection} onChange={event => setDriveSelection(event.target.value)}>
+        {dmlModes.map(m => <option key={m} value={m}>{enumLabel(m)}</option>)}
+        {parameters.filter(p => p.kind === 'enum' && p.options.every(o => dmlModes.some(m => m === o))).map(p =>
+          <option key={p.id} value={'param:' + p.id}>引用参数 · {p.name}</option>)}
+      </select></label>
+      {drives.has(undefined) && <p>DML 工作点模式未设置，请设置所引用的模式参数。</p>}
+      <QuantityField hidden={!allDrives && !drives.has('measured')} name="slope" label="加载 50 Ω 的直调系数 K(f)" unit="W/V" kinds={rfKinds}
         value={transfer.modulationSlope} parameters={parameters} minimum={0}
         onCurveApply={draft ? undefined : modulationSlope => saveCurve({ ...transfer, modulationSlope })} />
-      <p>K 是交流光功率峰值与已加载 RF 电压峰值之比。已知斜率效率 η（W/A）和实际电流耦合 α（A/V）时，K = η × α。固定 K 按平坦频响计算。</p>
+      {(allDrives || drives.has('current') || drives.has('direct50')) && <>
+        <QuantityField name="biasCurrent" label="偏置电流 Ibias" unit="A" kinds={['fixed']} value={transfer.biasCurrent} parameters={parameters} minimum={0} />
+        <QuantityField name="thresholdCurrent" label="阈值电流 Ith" unit="A" kinds={['fixed']} value={transfer.thresholdCurrent} parameters={parameters} minimum={0} />
+        <QuantityField name="slopeEfficiency" label="光功率斜率 S" unit="W/A" kinds={['fixed']} value={transfer.slopeEfficiency} parameters={parameters} minimum={0} />
+        <QuantityField hidden={!allDrives && !drives.has('current')} name="currentDrive" label="驱动跨导 gIV" unit="A/V" kinds={rfKinds}
+          value={transfer.currentDrive} parameters={parameters} minimum={0} onCurveApply={draft ? undefined : currentDrive => saveCurve({ ...transfer, currentDrive })} />
+        <p>P0 = (Ibias − Ith) × S。{drives.has('direct50') ? '加载 50 Ω 直接驱动时 K = S / 50 Ω。' : 'K = S × gIV。'}</p>
+      </>}
     </>}
     {transfer.kind === 'eo' && <>
       <QuantityField name="insertionLoss" label="最大透过状态光插损" kinds={opticalKinds}
         value={transfer.insertionLossDb} parameters={parameters} minimum={0} />
       <QuantityField name="vPi" label="RF 半波电压 Vπ" unit="V" kinds={rfKinds}
-        value={transfer.vPi} parameters={parameters} minimum={Number.MIN_VALUE}
+        value={transfer.vPi} parameters={parameters}
         onCurveApply={draft ? undefined : vPi => saveCurve({ ...transfer, vPi })} />
-      <p>正交偏置自动计入 3.0103 dB 损耗。固定 Vπ 按平坦响应估算。</p>
+      <QuantityField name="biasDeg" label="偏置相位 φ（缺省正交 90°）" unit="deg" kinds={['fixed']} value={transfer.biasDeg} parameters={parameters} />
     </>}
     {transfer.kind === 'oe' && <>
       <label>接收结构<select name="receiver" value={selection} onChange={event => setSelection(event.target.value)}>

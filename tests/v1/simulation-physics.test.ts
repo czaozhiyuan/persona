@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { budgetValue } from '../../src/engine/v1/budget-metric';
+import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
+import { parseProjectJson } from '../../src/storage/v1/project-json';
 import { loadedResponse } from '../../src/engine/v1/receiver-response';
 import { loadedSinePower, loadedSineVoltage, logarithmicValue, opticalFieldPower, simulationConstants,
   simulationFailure, simulationValue } from '../../src/engine/v1/simulation-physics';
@@ -79,6 +81,26 @@ function value(result: SimulationResult, unit: string) {
 function physicalPoint(v: Vector): Record<string, number> {
   const get = (key: string) => scalar(v, key);
   switch (v.id) {
+    case 'physical-mzm-parallel':
+    case 'physical-mzm-external':
+    case 'physical-dml': {
+      const project = parseProjectJson(readFileSync(new URL('../../examples/v1-mzm-dml.json', import.meta.url), 'utf8'));
+      const isDml = v.id === 'physical-dml', tx = isDml ? 'dml' : 'mzm', rx = isDml ? 'pd2' : 'pd1';
+      const set = (id: string, parameterId: string, value: number | string) => ({ binding: { instancePath: [id], parameterId },
+        value: typeof value === 'number' ? { kind: 'fixed' as const, value } : value });
+      const overrides = [set(rx, 'receiver', v.receiver), set(rx, 'responsivity', get('rho')), ...(isDml
+        ? ['slopeEfficiency','biasCurrent','thresholdCurrent','currentDrive'].map(key => set(tx, key, get(key)))
+        : [set('laser', 'power', get('laser')), set(tx, 'intrinsicLoss', get('maxLoss')), set(tx, 'biasDeg', get('bias')), set(tx, 'vPi', get('vPi'))])];
+      const obs = (metricId: string, id?: string, portId?: string) => ({ metricId,
+        target: { kind: 'link' as const, linkId: tx + '-link', ...(id && portId && { endpoint: { instancePath: [id], portId } }) } });
+      const point = solveAnalysisPoint(project, { id: 'point', name: tx, modelId: 'link-budget', modelVersion: '1', frequencyGHz: 1,
+        excitation: { inputPowerDbm: -10 }, observations: [obs('gain'), obs('optical-power', rx, 'OPT_IN'),
+          obs('pd-current', rx, 'OPT_IN'), obs('modulation-slope', tx, 'OPT_OUT')] }, overrides);
+      assert.deepEqual(point.diagnostics, []);
+      const [gain, power, dc, slope] = point.results.map(r => r.result);
+      return { gain: value(gain, 'dB'), power: 10 ** ((value(power, 'dBm') - 30) / 10), dc: value(dc, 'A'),
+        ...(isDml && { slope: value(slope, 'W/V') }) };
+    }
     case 'loaded-rf': {
       const input = { ...rfInput, impedanceOhm: get('inputR') };
       const output = { ...rfInput, plane: 'RF output', impedanceOhm: get('outputR') };

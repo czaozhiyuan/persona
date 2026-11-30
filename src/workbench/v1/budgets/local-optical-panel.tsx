@@ -109,13 +109,13 @@ export function OpticalResult({ result, target, showEndpoint, locate }: {
       </p>}
       {result.stages.length > 0 && <div className="v1-budget-table"><table><thead><tr>
         <th>光端口</th><th>通道</th><th>光功率</th><th>本级增益</th>
-        {lossColumns && <><th>最大透过插损</th><th>正交损耗</th></>}
+        {lossColumns && <><th>最大透过插损</th><th>偏置透过增益</th></>}
         <th>输入额定</th>
       </tr></thead><tbody>{result.stages.map((stage, index) => <tr key={index}>
         <th scope="row"><EndpointLocation endpoint={stage.endpoint} label={showEndpoint(stage.endpoint)} locate={locate} /></th><td>{stage.channelId ?? '—'}</td>
         <td><Metric metric={stage.powerDbm} /></td><td><Metric metric={stage.incoming?.gainDb} /></td>
         {lossColumns && <><td><Metric metric={stage.incoming?.opticalLoss?.intrinsicLossDb} /></td>
-          <td><Metric metric={stage.incoming?.opticalLoss?.quadratureLossDb} /></td></>}
+          <td><Metric metric={stage.incoming?.opticalLoss?.biasTransmissionDb} /></td></>}
         <td><Rating check={stage.rating} /></td>
       </tr>)}</tbody></table></div>}
     </div>;

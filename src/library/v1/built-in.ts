@@ -1,4 +1,4 @@
-import { receiverModes } from '../../model/v1/device';
+import { dmlModes, receiverModes } from '../../model/v1/device';
 import { wdmPort, wdmTransfers } from '../../model/v1/wdm';
 import type { NumericParameter } from '../../model/v1/parameters';
 import type { ComponentDefinition, ModuleDefinition, PortDefinition } from '../../model/v1/types';
@@ -86,17 +86,24 @@ export const builtInDefinitions = [
   {
     kind: 'component', id: 'library-dml', iconKey: 'dml', name: '直调激光器',
     ports: [rfPorts[0], { ...opticalPorts[1], opticalEmitter: emitter }, fiveVoltInput],
-    parameters: [{ ...laserPower, name: '平均输出信号光功率 P0' },
-      { ...numeric('slope', '加载 50 Ω 的直调系数 K(f)', 'W/V', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(0.01) }],
-    transfers: [{ kind: 'dml', fromPortId: 'RF_IN', toPortId: 'OPT_OUT', modulationSlope: parameter('slope') }],
+    parameters: [{ id: 'mode', name: 'DML 工作点模式', kind: 'enum', options: dmlModes, defaultValue: 'measured', overridable: true },
+      { ...laserPower, name: '平均输出信号光功率 P0' },
+      { ...numeric('slope', '加载 50 Ω 的直调系数 K(f)', 'W/V', { min: 0 }), valueKind: 'rfValue', defaultValue: fixed(0.01) },
+      numeric('biasCurrent', '偏置电流 Ibias', 'A', { min: 0 }), numeric('thresholdCurrent', '阈值电流 Ith', 'A', { min: 0 }),
+      numeric('slopeEfficiency', '光功率斜率 S', 'W/A', { min: 0 }),
+      { ...numeric('currentDrive', '驱动跨导 gIV', 'A/V', { min: 0 }), valueKind: 'rfValue' }],
+    transfers: [{ kind: 'dml', fromPortId: 'RF_IN', toPortId: 'OPT_OUT', modulationSlope: parameter('slope'), mode: parameter('mode'),
+      biasCurrent: parameter('biasCurrent'), thresholdCurrent: parameter('thresholdCurrent'), slopeEfficiency: parameter('slopeEfficiency'),
+      currentDrive: parameter('currentDrive') }],
   },
   {
     kind: 'component', id: 'library-mzm', iconKey: 'mzm', name: '光调制器（MZM）',
     ports: [port('RF_IN', '射频输入', 'RF', 'in'), port('LASER_IN', '激光输入', 'OPTICAL', 'in'), port('OPT_OUT', '光输出', 'OPTICAL', 'out'), fiveVoltInput],
     parameters: [{ ...numeric('intrinsicLoss', '最大透过状态光插损', 'dB', { min: 0 }), valueKind: 'opticalValue', defaultValue: fixed(3) },
-      { ...numeric('vPi', 'RF 半波电压 Vπ（固定值按平坦响应）', 'V', { min: Number.MIN_VALUE }), valueKind: 'rfValue', defaultValue: fixed(5) }],
+      { ...numeric('vPi', 'RF 半波电压 Vπ（须大于零）', 'V'), valueKind: 'rfValue', defaultValue: fixed(5) },
+      { ...numeric('biasDeg', '偏置相位 φ', 'deg'), defaultValue: fixed(90) }],
     transfers: [{ kind: 'eo', fromPortId: 'RF_IN', toPortId: 'OPT_OUT', supplyPortId: 'LASER_IN',
-      insertionLossDb: parameter('intrinsicLoss'), vPi: parameter('vPi') }],
+      insertionLossDb: parameter('intrinsicLoss'), vPi: parameter('vPi'), biasDeg: parameter('biasDeg') }],
   },
   {
     kind: 'component', id: 'library-pd', iconKey: 'photodiode', name: '光电探测器（PD）',

@@ -122,7 +122,7 @@ export function PropertiesPanel({ store, occurrence, occurrences, receiverQuery,
   const parameterLabel = (id: string, label: string) => detectors.some(pd =>
     pd.loadedGain?.kind === 'parameter' && pd.loadedGain.parameterId === id) ? `${label} · 外接 50 Ω` : label;
   const visibleParameters = definition.parameters?.filter(parameter =>
-    !detectors.length || receiverParameterVisible(occurrence, parameter.id));
+    receiverParameterVisible(occurrence, parameter.id));
   const name = instance?.name ?? definition.name;
   const nameField = <label>名称<input key={name} name="name" defaultValue={name} data-object-name={instance ? true : undefined} required
     onBlur={event => saveName(event.currentTarget)}
