@@ -9,6 +9,7 @@ import { loadedResponse } from '../../src/engine/v1/receiver-response';
 import { loadedSinePower, loadedSineVoltage, logarithmicValue, opticalFieldPower, simulationConstants,
   simulationFailure, simulationValue } from '../../src/engine/v1/simulation-physics';
 import type { SimulationResult } from '../../src/engine/v1/simulation-physics';
+import { opticalMeanPower, rfStatistics } from '../../src/engine/v1/signal-spectrum';
 
 type Input = { value: number | number[]; unit: string };
 type Expected = { value: number; unit: string; tolerance: string };
@@ -152,6 +153,18 @@ function physicalPoint(v: Vector): Record<string, number> {
       return { absolutePsd: value(logarithmicValue(get('psd'), 'W/Hz-to-dBm/Hz', rfInput), 'dBm/Hz'),
         relativePsd: value(logarithmicValue(get('psd') / get('carrier'), 'relative-PSD-to-dBc/Hz', rfInput), 'dBc/Hz'),
         integrated: get('psd') * get('bandwidth') };
+    case 'coherent-fourier': {
+      const amplitude = Math.sqrt(get('opticalPower'));
+      const field = (sign: number) => ({ carrierHz: get('carrier'), polarization: 'x', coherenceId: 'laser',
+        lines: [{ frequencyHz: 0, amplitude: { re: sign * amplitude, im: 0 } }] });
+      const sum = (...signs: number[]) => value(opticalMeanPower({ reference: opticalInput, fields: signs.map(field) }), 'W');
+      const reference = { ...rfInput, impedanceOhm: get('resistance') };
+      const rf = rfStatistics({ reference, lines: [-1, 1].map(sign => ({
+        frequencyHz: sign * get('tone'), amplitude: { re: get('peak') / 2, im: 0 } })) });
+      assert.equal(rf.status, 'ok');
+      return { single: sum(1), inPhase: sum(1, 1), opposed: sum(1, -1),
+        rfDbm: value(logarithmicValue(rf.value.totalPowerW, 'watts-to-dBm', reference), 'dBm') };
+    }
     case 'zero-field': {
       const power = value(opticalFieldPower(get('real'), get('imaginary'), opticalInput), 'W');
       assert.equal(logarithmicValue(power, 'watts-to-dBm', opticalInput).status, 'log-zero');

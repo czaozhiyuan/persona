@@ -36,6 +36,7 @@ import type { LibraryPointerPlacement } from './use-library-pointer-drag';
 import { LibraryPanel } from './library-panel';
 import { cleanLinkDraft, previewLinkDraft, stageLinkFields } from './links/link-draft';
 import type { LinkDraft, LinkFields } from './links/link-draft';
+import { FigurePanel } from './figure/figure-panel';
 import { LinkEditor } from './links/link-editor';
 import { createLinkOptions } from './links/link-options';
 import { PortManagerDialog, type PortManagerMode } from './properties/add-port-dialog';
@@ -52,7 +53,7 @@ type Props = {
 };
 
 type Page = 'canvas' | 'project' | 'budget' | { routing: InstancePath };
-type BudgetPage = 'links' | 'optical' | 'dc';
+type BudgetPage = 'links' | 'optical' | 'dc' | 'figure';
 type SideTab = 'structure' | 'library';
 type Presentation = {
   view: CanvasView;
@@ -64,7 +65,7 @@ type Presentation = {
   manualFrames: ReadonlySet<string>;
   expandedHierarchy: ReadonlySet<string>;
 };
-const budgetTitles = { links: '链路预算', optical: '局部光功率', dc: '供电预算' };
+const budgetTitles = { links: '链路预算', optical: '局部光功率', dc: '供电预算', figure: '扫描与 Figure' };
 const defaultTrial: LinkTrial = { frequencyGHz: 1 };
 
 function closeWorkbenchMenu() {
@@ -95,6 +96,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
   const topologyActive = page === 'canvas' && selection.view === 'topology';
   const [savedProject, setSavedProject] = useState(project);
   const modified = project !== savedProject;
+  const [figureOpened, setFigureOpened] = useState(false);
   const [category, setCategory] = useState<BudgetPage>('links');
   const [showMetrics, setShowMetrics] = useState(true);
   const [draftLink, setDraftLink] = useState<LinkDraft>();
@@ -462,6 +464,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
       objectClipboard.current = undefined;
       setCopyNotice('');
       setSavedProject(store.getSnapshot().project);
+      setFigureOpened(false);
       setCategory('links');
       setShowMetrics(true);
       setDraftLink(undefined);
@@ -540,6 +543,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
   }
 
   function openBudget(kind: BudgetPage) {
+    if (kind === 'figure') setFigureOpened(true);
     setCategory(kind);
     setPresentation(undefined);
     openPage('budget');
@@ -692,6 +696,7 @@ export function Workbench({ store, loadExample, newProject }: Props) {
           <details name="workbench-menu" data-workbench-popup><summary>计算</summary>
             <div className="v1-menu-items">
               <button type="button" onClick={() => openBudget('links')}>查看链路预算</button>
+              <button type="button" onClick={() => openBudget('figure')}>扫描与 Figure</button>
               <button type="button" onClick={() => { setOpticalTarget(undefined); openBudget('optical'); }}>局部光功率</button>
               <button type="button" onClick={() => showDc()}>供电预算</button>
             </div>
@@ -855,6 +860,8 @@ export function Workbench({ store, loadExample, newProject }: Props) {
               </div>
               {category === 'optical' && <LocalOpticalPanel key={opticalTarget && signalPortKey(opticalTarget)} options={linkOptions}
                 settings={localOptical} onChange={setLocalOptical} target={opticalTarget} result={opticalResult} locate={locateBudgetPort} />}
+              {figureOpened && <div hidden={category !== 'figure'}><FigurePanel key={projectSession} store={store} project={project} options={linkOptions}
+                selectedLink={selection.linkId} locate={locateBudgetPort} /></div>}
               {category === 'dc' && <DcBudgetPanel project={project} labels={linkOptions} scope={dcScope} locate={locateBudgetPort} />}
             </div>
           </section>

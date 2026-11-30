@@ -1,6 +1,6 @@
 import type { ParameterValue } from './parameters';
 import type { OpticalSource } from './topology';
-import type { EndpointRef, InstancePath } from './types';
+import type { EndpointRef, InstancePath, Project } from './types';
 
 export type ParameterBinding = { instancePath: InstancePath; parameterId: string };
 export type PointOverride = { binding: ParameterBinding; value: ParameterValue };
@@ -11,6 +11,21 @@ export type ObservationTarget =
 export type AnalysisObservation = { metricId: string; target: ObservationTarget };
 export type AnalysisExcitation = { inputPowerDbm?: number; opticalSources?: readonly OpticalSource[]; noiseBandwidthHz?: number; measurementNoisePsd?: number };
 
+export type FigureControls = {
+  axis: 'parameter' | 'frequencyGHz' | 'inputPowerDbm' | 'opticalPowerDbm';
+  grid: 'linear-count' | 'linear-step' | 'log-count' | 'log-ratio' | 'list';
+  start: string; stop: string; spacing: string; list: string;
+  scale: 'linear' | 'log'; auto: boolean; hiddenMetrics: readonly string[];
+};
+
+export type FigureComparison = {
+  id: number; time: string; axisLabel: string; names: string[]; revision: number; taskId: number;
+  project: Pick<Project, 'id' | 'name' | 'rootModuleDefinitionId' | 'moduleDefinitions' | 'componentDefinitions' | 'instanceSettings' | 'namedLinks'>;
+  analysis: Omit<AnalysisConfiguration, 'figure'>; controls: FigureControls;
+};
+
+export type FigureSettings = FigureControls & { comparisons?: readonly FigureComparison[] };
+
 /** Only settings and stable references belong in the project. Computed samples are transient. */
 export type AnalysisConfiguration = {
   id: string;
@@ -19,6 +34,7 @@ export type AnalysisConfiguration = {
   modelVersion: string;
   observations: readonly AnalysisObservation[];
   scanParameters?: readonly ParameterBinding[];
+  figure?: FigureSettings;
   frequencyGHz?: number;
   excitation?: AnalysisExcitation;
 };
