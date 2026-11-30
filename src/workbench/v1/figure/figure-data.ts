@@ -158,7 +158,7 @@ export function valueAt(series: FigureSeries, index: number) {
 export function plottedY(r: SimulationResult, floor: number) {
   return r.status === 'log-zero' ? floor : r.status === 'ok' ? r.value : undefined;
 }
-export function csvFor(series: FigureSeries[], current?: FigureRun) {
+export function csvFor(series: FigureSeries[], view: { current?: FigureRun; stale: boolean; retained: readonly FigureRun[] }) {
   const rows: string[] = [];
   const line = (items: unknown[]) =>
     rows.push(items.map((v) => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(','));
@@ -166,6 +166,7 @@ export function csvFor(series: FigureSeries[], current?: FigureRun) {
     'project',
     'series',
     'role',
+    'retained',
     'run',
     'task',
     'revision',
@@ -191,7 +192,8 @@ export function csvFor(series: FigureSeries[], current?: FigureRun) {
       line([
         info.projectName,
         s.label,
-        s.run === current ? 'current' : 'comparison',
+        s.run === view.current ? (view.stale ? 'stale' : 'current') : 'comparison',
+        view.retained.includes(s.run),
         info.run,
         info.task,
         info.revision,

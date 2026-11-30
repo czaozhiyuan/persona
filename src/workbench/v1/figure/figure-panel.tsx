@@ -72,6 +72,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const [id, setId] = useState(() => saved[0]?.id ?? initial.id);
   const stored = saved.find((a) => a.id === id);
   const [draft, setDraft] = useState<FigureConfig>();
+  // Keep the draft target while the user replaces the last selected metric.
+  const [emptyTarget, setEmptyTarget] = useState<{ linkId: string; endpoint?: EndpointRef }>();
   const cfg = draft ?? stored ?? initial,
     f = cfg.figure;
   const [last, setLast] = useState<{ run: FigureRun; project: Project; key: string }>();
@@ -164,11 +166,11 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const axisValue = f.axis === 'parameter' && binding ? bindingKey(binding) : f.axis;
   const linked = cfg.modelId === 'link-budget';
   const linkTarget = cfg.observations.find((o) => o.target.kind === 'link')?.target;
-  const linkId = linkTarget?.kind === 'link' ? linkTarget.linkId : (selectedLink ?? project.namedLinks?.[0]?.id ?? '');
+  const linkId = linkTarget?.kind === 'link' ? linkTarget.linkId : (emptyTarget?.linkId ?? selectedLink ?? project.namedLinks?.[0]?.id ?? '');
   const link = project.namedLinks?.find((l) => l.id === linkId);
   const endpoint =
     cfg.observations.find((o) => o.target.endpoint)?.target.endpoint ??
-    (linked ? linkOpticalPort(options, link) : undefined);
+    emptyTarget?.endpoint ?? (linked ? linkOpticalPort(options, link) : undefined);
   const source = cfg.excitation?.opticalSources?.[0];
   const metricIds = cfg.observations.map((o) => o.metricId);
   const calculation = useMemo(() => {
@@ -257,6 +259,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     }
   }, [project, query, f.auto]);
   function chooseAnalysis(value: string) {
+    setEmptyTarget(undefined);
     active.current?.cancel();
     active.current = undefined;
     setLongReplay(false);
@@ -276,6 +279,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     }
   }
   function chooseModel(modelKey: string) {
+    setEmptyTarget(undefined);
     const m = analysisModels.find((m) => m.id + '/' + m.version === modelKey)!;
     const local = m.id === 'optical-port';
     const selected = local ? (endpoint ?? options.opticalEndpoints[0]?.value) : linkOpticalPort(options, link);
@@ -292,6 +296,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   }
   function setMetrics(ids: string[], at: EndpointRef | undefined, nextLink = linkId) {
     if (!model) return;
+    setEmptyTarget(ids.length ? undefined : { linkId: nextLink, endpoint: at });
     edit({
       ...cfg,
       observations: ids.map((id) => {
@@ -359,7 +364,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               onChange={(e) => {
                 const next = project.namedLinks?.find((l) => l.id === e.target.value);
                 setMetrics(
-                  metricIds.length ? metricIds : [model!.results[0].id],
+                  metricIds,
                   linkOpticalPort(options, next),
                   e.target.value
                 );

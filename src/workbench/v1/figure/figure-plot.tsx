@@ -114,7 +114,7 @@ export function FigurePlot({
             disabled={!shown.length}
             onClick={() => {
               setError('');
-              void exportFigure(svg.current!, title, kind, () => csvFor(shown, current)).catch((e) =>
+              void exportFigure(svg.current!, title, kind, () => csvFor(shown, { current, stale, retained })).catch((e) =>
                 setError(String(e))
               );
             }}>

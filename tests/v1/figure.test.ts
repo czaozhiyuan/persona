@@ -52,7 +52,11 @@ test('saved figure references track grouping, remain distinct from a captured co
   );
   assert.equal(plottedY(gain[1], -160), -160);
   assert.equal(plottedY(gain[2], -160), undefined);
-  const csv = csvFor(seriesFor([run]));
+  const series = seriesFor([run]);
+  const csv = csvFor(series, { current: run, stale: true, retained: [run] });
+  assert.match(csv, /"stale","true"/);
+  assert.match(csvFor(series, { current: run, stale: false, retained: [] }), /"current","false"/);
+  assert.match(csvFor(series, { stale: true, retained: [run] }), /"comparison","true"/);
   assert.match(csv, /"0","gain","dB","","log-zero"/);
   assert.match(csv, /"-1","gain","dB","","outside-domain"/);
   assert.match(csv, /"0","pd-current","A","0","ok"/);
