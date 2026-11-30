@@ -7,7 +7,7 @@ export type RfValue = FixedValue | RfCurve;
 export type OpticalValue = FixedValue | ChannelTable;
 export type EmpiricalValue = RfValue | ChannelTable;
 export type ParameterValue = EmpiricalValue | string;
-export type NumericUnit = 'dB' | 'dBm' | 'V' | 'A' | 'W' | 'GHz' | 'nm' | 'km' | 'ps' | 'ps/(nm·km)' | 'A/W' | 'V/W' | 'W/V' | 'W/A' | 'A/V' | 'deg' | 'dB/Hz' | 'W/Hz' | 'A²/Hz' | 'K' | 'ohm' | 'ratio' | '%';
+export type NumericUnit = 'dB' | 'dBm' | 'V' | 'A' | 'W' | 'GHz' | 'nm' | 'km' | 'ps' | 'ps/(nm·km)' | 'A/W' | 'V/W' | 'W/V' | 'W/A' | 'A/V' | 'deg' | 'dB/Hz' | 'dBc/Hz' | 'W/Hz' | 'A²/Hz' | 'K' | 'ohm' | 'ratio' | '%';
 export type NumericRange = { min?: number; max?: number };
 
 type ParameterIdentity = {

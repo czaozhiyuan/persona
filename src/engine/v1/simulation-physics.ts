@@ -20,7 +20,8 @@ type SimulationState =
   | { status: 'ok'; value: number }
   | { status: 'log-zero' }
   | { status: SimulationFailureStatus; reason: string };
-export type SimulationResult<U extends SimulationUnit = SimulationUnit> = Metadata<U> & SimulationState;
+export type PhaseContribution = { plane: string; method: string; inputPowerDbm?: number; nfDb?: number } & SimulationState;
+export type SimulationResult<U extends SimulationUnit = SimulationUnit> = Metadata<U> & SimulationState & { phaseContributions?: readonly PhaseContribution[] };
 
 function result<U extends SimulationUnit>(meta: Metadata<U>, state: SimulationState): SimulationResult<U> {
   const { impedanceOhm, ...plane } = meta.reference;
