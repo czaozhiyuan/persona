@@ -188,6 +188,7 @@ export const analysisModels: readonly AnalysisModel[] = [{
       try {
         const ring = readRing(instance);
         const port = target.endpoint.portId;
+        if (!instance.definition.ports.some(p => p.id === port)) return absent('观测端口已不存在：' + [...instance.instancePath,port].join('/'));
         if (port !== 'THROUGH' && !(ring.dual && port === 'DROP')) return unsupported('请选择 THROUGH 或 DROP。');
         const h = ringResponse(ring,frequencyGHz)[port === 'THROUGH' ? 'through' : 'drop'];
         if (id === 'ring-power') return budgetValue('ratio',squaredMagnitude(h));
@@ -260,8 +261,10 @@ export function solveAnalysisPoint(project: Project, config: AnalysisConfigurati
     const meta = observationMetadata(model, metadata, target);
     const endpoint = target.endpoint;
     const port = endpoint && hierarchy.resolveInstance(endpoint.instancePath)?.definition.ports.find(p => p.id === endpoint.portId);
-    const reading = invalid ?? (endpoint && !port ? absent('观测端口已不存在。')
-      : port && port.type !== metadata.portType ? unsupported(`指标「${metadata.name}」需要 ${metadata.portType} 端口，当前是 ${port.type}。`)
+    // A ring validates all its required scattering ports, including stale selected outputs.
+    const genericPort = model.id !== 'microring';
+    const reading = invalid ?? (genericPort && endpoint && !port ? absent('观测端口已不存在。')
+      : genericPort && port && port.type !== metadata.portType ? unsupported(`指标「${metadata.name}」需要 ${metadata.portType} 端口，当前是 ${port.type}。`)
       : evaluate(metricId, target));
     let result: SimulationResult;
     if (!('availability' in reading)) result = simulationFailure(meta, reading.failure, reading.reason);

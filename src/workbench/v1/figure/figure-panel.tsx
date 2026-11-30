@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { analysisModels, isLocalDistortion } from '../../../engine/v1/analysis-model';
 import { createAnalysisSweepRunner, prepareSweep, maxGridPoints, sweepExcitations } from '../../../engine/v1/analysis-sweep';
 import { maxSweepReadings, sweepValues } from '../../../engine/v1/sweep-sampling';
-import { isRing, readRing, ringScanOffsets } from '../../../engine/v1/microring';
+import { invalidRingPort, isRing, readRing, ringFigureOffsets, ringPortRoles, ringScanOffsets, ringUndersampled } from '../../../engine/v1/microring';
 import { spectrumResult } from '../../../engine/v1/discrete-fourier';
 import { signalPortKey } from '../../../engine/v1/signal-graph';
 import type { FigureAxisControls, FigureSettings, ParameterBinding } from '../../../model/v1/analysis';
@@ -149,7 +149,8 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
   const microring = cfg.modelId === 'microring';
   const ringPorts = useMemo(() => options.opticalEndpoints.filter(p => {
     const def = store.resolveInstance(p.value.instancePath)?.definition;
-    return def?.kind === 'component' && isRing(def.fieldModel) && ['THROUGH','DROP'].includes(p.value.portId);
+    return def?.kind === 'component' && isRing(def.fieldModel) && !invalidRingPort(def)
+      && ringPortRoles(def.fieldModel === 'ring-add-drop').some(port => port.role === 'out' && port.id === p.value.portId);
   }), [store,options]);
   const parameters = useMemo(() => model?.parameters(project) ?? [], [model, project]);
   const controllable = useMemo(
@@ -190,8 +191,15 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
     edge.source.kind === 'transfer' && ['rf','eo','dml'].includes(edge.source.transfer.kind)
       ? [{key:signalPortKey(edge.from.ref),label:options.showEndpoint(edge.from.ref),value:edge.from.ref}] : []) ?? [] : [], [options,link]);
   const source = cfg.excitation?.opticalSources?.[0];
-  const ringInstance = microring && endpoint && store.resolveInstance(endpoint.instancePath);
-  const ring = ringInstance ? spectrumResult(() => readRing(ringInstance)) : undefined;
+  const rings = useMemo(() => {
+    if (!microring) return [];
+    const targets = new Map(cfg.observations.flatMap(({ target }) => target.endpoint?.portId
+      ? [[JSON.stringify(target.endpoint.instancePath), target.endpoint.instancePath] as const] : []));
+    return [...targets.values()].flatMap(path => {
+      const instance = store.resolveInstance(path);
+      return instance ? [{ key: JSON.stringify(path), label: options.showPath(path), result: spectrumResult(() => readRing(instance)) }] : [];
+    });
+  }, [cfg.observations, microring, options, store]);
   const metricIds = cfg.observations.map((o) => o.metricId);
   const calculation = useMemo(() => {
     try {
@@ -216,13 +224,10 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
       return { error: message(e), definition: undefined, count: 0, nx: 0, ny: undefined };
     }
   }, [cfg, model, linked, link, param, source, options]);
-  const ringXs = microring && f.axis === 'frequencyGHz' && calculation.definition ? sweepValues(calculation.definition.sampling) : [];
-  const undersampled = ring?.status === 'ok' && ring.value.linewidthGHz && ringXs.length > 1 && [-2,-1,0,1,2].some(order => {
-    const center = ring.value.tuningGHz + order * ring.value.fsrGHz;
-    const width = ring.value.linewidthGHz!;
-    return Math.min(...ringXs) <= center && Math.max(...ringXs) >= center
-      && new Set(ringXs.filter(x => Math.abs(x - center) <= width / 2)).size < 5;
-  });
+  const frequencyGrid = microring && (f.axis === 'frequencyGHz' ? calculation.definition?.sampling :
+    second?.axis === 'frequencyGHz' ? calculation.definition?.second?.sampling : undefined);
+  const ringXs = frequencyGrid ? sweepValues(frequencyGrid) : [];
+  const validRings = rings.flatMap(r => r.result.status === 'ok' ? [r.result.value] : []);
   // Display-only controls do not change a numerical result.
   const query = JSON.stringify(calculation.definition ?? [calculation.error, cfg]);
   const context = useRef({ project, query });
@@ -595,20 +600,24 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         const target = o.target.endpoint;
         return <div className="figure-tools" key={o.metricId}>
           <EndpointSelect label={(localRf ? '器件 RF 输入 · ' : '观测光端口 · ') + metric.name}
-            items={localRf ? stageInputs : microring ? ringPorts : options.opticalEndpoints} current={target ?? (localRf && stageInputs.length === 1 ? stageInputs[0].value : undefined)}
+            items={localRf ? stageInputs : microring ? ringPorts : options.opticalEndpoints} current={target?.portId ? target : (localRf && stageInputs.length === 1 ? stageInputs[0].value : undefined)}
             onChange={ref => edit({...cfg, observations: cfg.observations.map((item, i) =>
               i === index ? observation(metric, cfg.modelId, linkId, ref) : item)})}/>
           {target && <button onClick={() => locate(target)}>在框图定位端口</button>}
         </div>;
       })}
       {microring && <div className="figure-tools">
-        {ring?.status === 'ok' && <><span>IN 单位光场 · 固定 FSR {ring.value.fsrGHz} GHz，调谐中心 ±2 FSR
-          {ring.value.linewidthGHz ? ' · 腔线宽 ' + ring.value.linewidthGHz.toPrecision(5) + ' GHz · 加载 Q ' + ring.value.loadedQ?.toPrecision(5) : ' · 无可分辨的半高线宽'}</span>
-          <button onClick={() => { try {
-            setting({axis:'frequencyGHz',grid:'list',scale:'linear',list:ringScanOffsets(ring.value).join(', ')});
-          } catch (e) { setError(message(e)); } }}>按微环线宽采样</button></>}
-        {ring && ring.status !== 'ok' && <span role="alert">{ring.reason}</span>}
-        {!!undersampled && <span role="status">谐振线宽内采样不足，请按线宽细化。</span>}
+        {rings.map(({key,label,result}) => result.status === 'ok' ? <div key={key}>
+          <span>{label} · IN 单位光场 · 固定 FSR {result.value.fsrGHz} GHz，调谐中心 {result.value.tuningGHz} GHz ±2 FSR
+            {result.value.linewidthGHz ? ' · 腔线宽 ' + result.value.linewidthGHz.toPrecision(5) + ' GHz · 加载 Q ' + result.value.loadedQ?.toPrecision(5) : ' · 无可分辨的半高线宽'}</span>
+          {ringUndersampled(result.value,ringXs) && <span role="status">{label} · 谐振线宽内采样不足，请按线宽细化。</span>}
+        </div> : <span key={key} role="alert">{label} · {result.reason}</span>)}
+        {!!validRings.length && <button onClick={() => { try {
+          const xs = ringFigureOffsets(validRings);
+          sweepValues({mode:'list',values:xs});
+          const grid = {grid:'list',scale:'linear',list:xs.join(', ')} as const;
+          setting(second?.axis === 'frequencyGHz' ? {second:{...second,...grid}} : {axis:'frequencyGHz',...grid});
+        } catch (e) { setError(message(e)); } }}>按微环线宽采样</button>}
       </div>}
       <AxisSampling f={f} letter="X" xUnit={xUnit} setting={setting} />
       {f.second && <AxisSampling f={f.second} letter="Y" xUnit={yUnit} setting={changes => setting({ second: { ...f.second!, ...changes } })} />}

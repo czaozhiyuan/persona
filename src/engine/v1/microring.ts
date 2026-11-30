@@ -1,4 +1,5 @@
 import type { NumericUnit } from '../../model/v1/parameters';
+import { supportsDirection, type ComponentDefinition } from '../../model/v1/types';
 import type { ResolvedInstance } from './hierarchy';
 import { finite, SpectrumError, type Complex } from './discrete-fourier';
 import { simulationConstants } from './simulation-physics';
@@ -6,10 +7,23 @@ import { simulationConstants } from './simulation-physics';
 export const isRing = (kind?: string) => kind === 'ring-all-pass' || kind === 'ring-add-drop';
 const problem = (message: string) => new SpectrumError('outside-domain', message);
 
+const singlePorts = [{ id: 'IN', role: 'in' }, { id: 'THROUGH', role: 'out' }] as const;
+const doublePorts = [...singlePorts, { id: 'ADD', role: 'in' }, { id: 'DROP', role: 'out' }] as const;
+export const ringPortRoles = (dual: boolean) => dual ? doublePorts : singlePorts;
+export function invalidRingPort(definition: ComponentDefinition) {
+  return ringPortRoles(definition.fieldModel === 'ring-add-drop').find(role => {
+    const port = definition.ports.find(p => p.id === role.id);
+    return !port || port.type !== 'OPTICAL' || !supportsDirection(port.direction, role.role);
+  });
+}
+
 export function readRing(instance: ResolvedInstance) {
   const definition = instance.definition;
   if (definition.kind !== 'component' || !isRing(definition.fieldModel)) throw new SpectrumError('unsupported', '请选择微环器件。');
   const dual = definition.fieldModel === 'ring-add-drop';
+  const invalid = invalidRingPort(definition);
+  if (invalid) throw new SpectrumError('outside-domain', [...instance.instancePath, invalid.id].join('/') +
+    ' 须为光' + (invalid.role === 'in' ? '输入' : '输出') + '端口。', invalid.id);
   const derived = new Set(['q', 'loadedq', 'linewidth', 'linewidthghz', 'roundtripdelay', 'roundtripdelayps', 'resonancehz', 'resonanceghz']);
   for (const p of definition.parameters ?? []) {
     if (derived.has(p.id.toLowerCase()) || (!dual && p.id === 'r2')) throw problem('微环主参数冲突或重复定义派生量：' + p.id);
@@ -70,12 +84,12 @@ export function ringResponse(ring: Ring, offsetGHz: number) {
 }
 
 /** Resolve three adjacent orders, keeping the sample count bounded even for sub-MHz linewidths. */
-export function ringScanOffsets(ring: Ring, samplesPerWidth = 16) {
+export function ringScanOffsets(ring: Ring, samplesPerWidth = 16, orders: readonly number[] = [-1, 0, 1]) {
   if (!Number.isInteger(samplesPerWidth) || samplesPerWidth < 8 || samplesPerWidth > 64)
     throw problem('线宽采样密度须为 8–64 点。');
   const { tuningGHz, fsrGHz, linewidthGHz } = ring;
   const offsets = new Set<number>();
-  for (const order of [-1, 0, 1]) {
+  for (const order of orders) {
     const center = tuningGHz + order * fsrGHz;
     for (let i = -16; i <= 16; i++) offsets.add(center + fsrGHz * i / 32);
     if (linewidthGHz) {
@@ -92,4 +106,35 @@ export function ringScanOffsets(ring: Ring, samplesPerWidth = 16) {
     }
   }
   return [...offsets].filter(x => ring.referenceHz + x * 1e9 > 0).sort((a, b) => a - b);
+}
+
+export function ringFigureOffsets(rings: readonly Ring[]) {
+  const offsets = new Set<number>();
+  const low = Math.min(...rings.map(r => r.tuningGHz - 1.5 * r.fsrGHz));
+  const high = Math.max(...rings.map(r => r.tuningGHz + 1.5 * r.fsrGHz));
+  for (const ring of rings) {
+    const orders = [-2,-1,0,1,2].filter(n => {
+      const center = ring.tuningGHz + n * ring.fsrGHz;
+      return center >= low && center <= high;
+    });
+    for (const offset of ringScanOffsets(ring,16,orders)) {
+      if (offset >= low && offset <= high && Math.abs(offset - ring.tuningGHz) <= 2 * ring.fsrGHz) offsets.add(offset);
+    }
+  }
+  return [...offsets].sort((a, b) => a - b);
+}
+
+export function ringUndersampled(ring: Ring, xs: readonly number[]) {
+  const width = ring.linewidthGHz;
+  if (!width || xs.length < 2) return false;
+  const min = Math.min(...xs), max = Math.max(...xs);
+  return [-2, -1, 0, 1, 2].some(order => {
+    const center = ring.tuningGHz + order * ring.fsrGHz;
+    if (center < min || center > max) return false;
+    return [-0.5, -0.25, 0, 0.25, 0.5].some(fraction => {
+      const target = center + fraction * width;
+      return target >= min && target <= max && Math.abs(target - ring.tuningGHz) <= 2 * ring.fsrGHz
+        && !xs.some(x => Math.abs(x - target) <= width / 8);
+    });
+  });
 }

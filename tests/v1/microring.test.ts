@@ -3,7 +3,8 @@ import test from 'node:test';
 import { builtInDefinitions } from '../../src/library/v1/built-in';
 import type { ComponentDefinition, Project } from '../../src/model/v1/types';
 import { resolveHierarchy } from '../../src/engine/v1/hierarchy';
-import { readRing, ringResponse, ringScanOffsets } from '../../src/engine/v1/microring';
+import { invalidRingPort, readRing, ringFigureOffsets, ringResponse, ringScanOffsets, ringUndersampled } from '../../src/engine/v1/microring';
+import { solveAnalysisPoint } from '../../src/engine/v1/analysis-model';
 import { runSpectrumGraph } from '../../src/engine/v1/spectrum-run';
 import { opticalBeatSpectrum } from '../../src/engine/v1/signal-spectrum';
 import { createAnalysisSweepRunner } from '../../src/engine/v1/analysis-sweep';
@@ -34,6 +35,45 @@ id: 'box', kind: 'module', name: '滤波单元', ports: ring.ports, instances: [
   return parseProjectJson(serializeProjectJson(p));
 }
 const localRing = (p: Project) => readRing(resolveHierarchy(p).resolveInstance(ringPath)!);
+
+test('Figure resolves every observed ring linewidth independent of series order', () => {
+  const wide = localRing(fixture(true,{a:1,r1:.8,r2:.8}));
+  const narrow = localRing(fixture(true,{a:1,r1:.9999,r2:.9999,tuning:23.987}));
+  const coarse = ringScanOffsets(wide);
+  assert.ok(ringUndersampled(narrow,coarse));
+  const offsets = ringFigureOffsets([wide,narrow]);
+  assert.deepEqual(offsets,ringFigureOffsets([narrow,wide]));
+  assert.deepEqual(offsets,ringFigureOffsets([wide,narrow,narrow]));
+  for (const ring of [wide,narrow]) {
+    assert.equal(ringUndersampled(ring,offsets),false);
+    for (const order of [-1,0,1]) {
+      const center = ring.tuningGHz + order * ring.fsrGHz;
+      assert.ok(offsets.includes(center));
+      assert.ok(offsets.filter(f => Math.abs(f-center) <= ring.linewidthGHz!/2).length >= 15);
+    }
+  }
+});
+
+test('a wrong DROP direction invalidates the local model and Worker at the same nested port', () => {
+  const p = fixture(true,{a:1,r1:.8,r2:.8});
+  const reverseDrop = <T extends {id:string;direction:'in'|'out'|'bidirectional'}>(port:T) =>
+    port.id === 'DROP' ? {...port,direction:'in' as const} : port;
+  const changed = parseProjectJson(serializeProjectJson({...p,
+    componentDefinitions:p.componentDefinitions.map(d=> d.fieldModel==='ring-add-drop' ? {...d,ports:d.ports.map(reverseDrop)} : d),
+    moduleDefinitions:p.moduleDefinitions.map(d=>({...d,ports:d.ports.map(reverseDrop)})),
+  }));
+  assert.equal(invalidRingPort(changed.componentDefinitions.find(d=>d.fieldModel==='ring-add-drop')!)?.id,'DROP');
+  const endpoints = ['THROUGH','DROP'].map(portId=>({instancePath:ringPath,portId}));
+  const figure = solveAnalysisPoint(changed,{id:'saved',name:'saved',modelId:'microring',modelVersion:'1',frequencyGHz:0,
+    observations:endpoints.map(endpoint=>({metricId:'ring-power',target:{kind:'port',endpoint}}))});
+  for (const row of figure.results) {
+    assert.equal(row.result.status,'outside-domain');
+    assert.match(row.result.reason,/box\/ring\/DROP/);
+  }
+  const worker = runSpectrumGraph(changed,{sources:[],observations:endpoints});
+  assert.equal(worker.observations.length,0);
+  assert.ok(worker.diagnostics.some(d=>d.status==='outside-domain' && d.portId==='DROP' && d.instancePath.join('/')==='box/ring'));
+});
 const near = (a: number, b: number, e = 1e-11) => assert.ok(Math.abs(a - b) <= e, a + ' vs ' + b);
 type C = { re: number; im: number };
 const power = (v: C) => v.re * v.re + v.im * v.im;

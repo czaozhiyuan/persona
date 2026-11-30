@@ -5,7 +5,7 @@ import { canonicalHz, finite, frequencyStepHz, mergeLines, multiply, SpectrumErr
 import { resolveEmpiricalValue } from './empirical-value';
 import { combineOpticalFields, opticalLineAtReference, type OpticalField } from './signal-spectrum';
 import { simulationConstants } from './simulation-physics';
-import { readRing, ringResponse } from './microring';
+import { readRing, ringPortRoles, ringResponse } from './microring';
 import type { DeviceEvaluation, DeviceSignal, SpectrumDeviceModel, SpectrumPort } from './spectrum-device';
 
 type Light = Extract<DeviceSignal, { type: 'OPTICAL' }>;
@@ -201,8 +201,10 @@ function model(kind: FieldModelId, ports: SpectrumDeviceModel['ports'], evaluate
 }
 
 export const coherentDevices: SpectrumDeviceModel[] = [
-  { ...model('ring-all-pass', () => [opticalIn('IN'), opticalOut('THROUGH')], ringOutputs), internalFeedback: 'analytic' },
-  { ...model('ring-add-drop', () => [opticalIn('IN',true), opticalIn('ADD',true), opticalOut('THROUGH'), opticalOut('DROP')], ringOutputs), internalFeedback: 'analytic' },
+  ...(['ring-all-pass','ring-add-drop'] as const).map(kind => ({
+    ...model(kind, () => ringPortRoles(kind === 'ring-add-drop').map(p =>
+      p.role === 'in' ? opticalIn(p.id, kind === 'ring-add-drop') : opticalOut(p.id)), ringOutputs), internalFeedback: 'analytic' as const,
+  })),
   model('cw', () => [opticalOut('OPT_OUT')], ctx => oneOutput('OPT_OUT', source(ctx))),
   model('rf-tones', () => [{ id: 'RF_OUT', type: 'RF', role: 'out' }], ctx => oneOutput('RF_OUT', rfSource(ctx))),
   model('rf-divider', () => [{ id: 'RF_IN', type: 'RF', role: 'in' }, { id: 'RF_A', type: 'RF', role: 'out' },
