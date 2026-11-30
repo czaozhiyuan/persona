@@ -108,6 +108,18 @@ test('a downstream stage crossing its own RF compression point invalidates deriv
   assert.deepEqual(high[0].phaseContributions!.map(t=>t.status),['ok','ok','outside-domain']);
   const term = high[0].phaseContributions![2];
   assert.equal(term.status,'outside-domain'); assert.match(term.reason,/first:IN/);
+  for (const residual of [white,ideal,known(-140)]) {
+    const cfg = config({...thermal,stages:[stage('first',white),stage('second',residual)]});
+    for (const pin of [-4,-3]) {
+      const [total,added,source,amPm] = apply(pin,cfg);
+      for (const r of [total,added,amPm]) {assert.equal(r.status,'outside-domain');assert.match(r.reason,/second:IN.*整链/);}
+      assert.equal(source.status,'ok');assert.equal(total.phaseContributions![1].status,'ok');
+      const local = total.phaseContributions![2];
+      assert.equal(local.status,residual.kind==='white'?'outside-domain':residual.kind==='ideal'?'log-zero':'ok');
+      if (local.status==='ok') assert.equal(local.value,-140);
+    }
+    assert.equal(apply(-6,cfg)[0].status,'ok');
+  }
 });
 
 test('a missing MZM Vπ preserves direct measurements at both RF planes without validating extrapolated PM', () => {

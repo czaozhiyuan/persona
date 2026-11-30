@@ -154,6 +154,7 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
     }
     const total = addLevels(source, added);
     return id => {
+      if (compression && id !== 'phase-source') return { ...fail(compression + ' 无法按单位相位传递合成整链输出。', 'outside-domain'), phaseContributions: terms };
       let result = id === 'phase-source' ? source : id === 'phase-added' ? added : total;
       if (id === 'phase-am-pm') result = !whiteOnly ? fail('总 AM+PM 需要标准热噪声源和各级白噪声模型。', 'unsupported')
         : total.availability === 'available' ? budgetValue('dB/Hz', total.value + 10 * Math.log10(2)) : total;
