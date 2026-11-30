@@ -1,3 +1,4 @@
+import { coherentDevices } from './coherent-devices';
 import type { EndpointRef, InstancePath } from '../../model/v1/types';
 import type { describeAnalysisParameter } from './analysis-parameters';
 import type { ResolvedInstance } from './hierarchy';
@@ -16,6 +17,7 @@ export type DeviceEvaluation = {
   parameters: readonly EffectiveSpectrumParameter[];
   inputs: ReadonlyMap<string, DeviceSignal>;
   sources: ReadonlyMap<string, DeviceSignal>;
+  diagnose?: (portId: string, reason: string) => void;
 };
 export type SpectrumDeviceModel = {
   id: string; version: string; internalFeedback?: 'analytic';
@@ -24,7 +26,7 @@ export type SpectrumDeviceModel = {
   evaluate(context: DeviceEvaluation): ReadonlyMap<string, DeviceSignal>;
 };
 export type SourceSignal = { endpoint: EndpointRef; signal: DeviceSignal };
-export const spectrumCatalogVersion = 'device-spectrum/1';
+export const spectrumCatalogVersion = 'device-spectrum/2';
 export const explicitSpectrumSource: SpectrumDeviceModel = {
   id:'explicit-output-source', version:'1',
   matches: ({definition}, sources) => sources.size > 0 &&
@@ -34,7 +36,7 @@ export const explicitSpectrumSource: SpectrumDeviceModel = {
   evaluate: ({sources}) => sources,
 };
 /** The worker and in-process engine use the same versioned, statically bundled models. */
-export const spectrumDeviceModels: readonly SpectrumDeviceModel[] = [explicitSpectrumSource];
+export const spectrumDeviceModels: readonly SpectrumDeviceModel[] = [explicitSpectrumSource, ...coherentDevices];
 export type SpectrumLimits = { maxInstances: number; maxPorts: number; maxWires: number; maxLines: number; maxRunMs: number };
 export const defaultSpectrumLimits: SpectrumLimits = {
   maxInstances: 20_000, maxPorts: 100_000, maxWires: 200_000, maxLines: 100_000, maxRunMs: 30_000,

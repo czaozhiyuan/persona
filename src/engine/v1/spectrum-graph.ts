@@ -7,10 +7,10 @@ import { explicitSpectrumSource, spectrumLimits } from './spectrum-device';
 import type { DeviceSignal, SignalType, SpectrumDeviceModel, SpectrumDiagnostic, SpectrumPort, SpectrumRequest } from './spectrum-device';
 
 export type SpectrumNet = { driver?: SpectrumVertex; invalid: boolean; floatingInput: boolean; signal?: DeviceSignal };
-type Link = { to: SpectrumVertex; outgoing: boolean; incoming: boolean; mappingPort?: SpectrumVertex };
+type Link = { to: SpectrumVertex; outgoing: boolean; incoming: boolean; mappingPort?: SpectrumVertex; lossDb: number };
 export type SpectrumVertex = {
   ref: EndpointRef; port: PortDefinition; links: Link[]; net?: SpectrumNet;
-  node?: SpectrumNode; role?: SpectrumPort; unmapped?: boolean; wireProblem?: string; boundarySource?: DeviceSignal;
+  node?: SpectrumNode; role?: SpectrumPort; unmapped?: boolean; lossFromDriverDb?: number; received?: DeviceSignal; wireProblem?: string; boundarySource?: DeviceSignal;
 };
 export type SpectrumNode = {
   instance: ResolvedInstance; ports: SpectrumVertex[]; model?: SpectrumDeviceModel; invalid: boolean; sources: Map<string,DeviceSignal>;
@@ -19,10 +19,20 @@ export type SpectrumNode = {
 /** Follow legal signal flow from a driver, or back toward dangling aliases from an optional receiver. */
 function blockedPorts(start: SpectrumVertex, reverse: boolean) {
   const reached = new Set([start]), pending = [start];
+  const parent = new Map<SpectrumVertex, SpectrumVertex>();
+  start.lossFromDriverDb = 0;
   while (pending.length) {
     const current = pending.pop()!;
     for (const link of current.links) {
-      if (!(reverse ? link.incoming : link.outgoing) || reached.has(link.to)) continue;
+      if (!(reverse ? link.incoming : link.outgoing)) continue;
+      const lossDb = current.lossFromDriverDb! + link.lossDb;
+      if (reached.has(link.to)) {
+        if (parent.get(current) !== link.to && parent.get(link.to) !== current && lossDb !== link.to.lossFromDriverDb)
+          current.wireProblem = '同一光接线存在不同损耗路径，请使用显式分光与合光器。';
+        continue;
+      }
+      link.to.lossFromDriverDb = lossDb;
+      parent.set(link.to, current);
       reached.add(link.to);
       pending.push(link.to);
     }
@@ -104,9 +114,9 @@ export function compileSpectrumGraph(project: Project, request: SpectrumRequest,
     const backward = mapping ? supportsDirection(y.port.direction,'out') && supportsDirection(x.port.direction,'out')
       : canConnect(y.port.direction,x.port.direction);
     const mappingPort = mapping ? x : undefined;
-    x.links.push({to:y,outgoing:forward,incoming:backward,mappingPort});
-    y.links.push({to:x,outgoing:backward,incoming:forward,mappingPort});
-    if (x.port.type !== y.port.type || (lossDb !== undefined && lossDb !== 0)) {
+    x.links.push({to:y,outgoing:forward,incoming:backward,mappingPort,lossDb:lossDb ?? 0});
+    y.links.push({to:x,outgoing:backward,incoming:forward,mappingPort,lossDb:lossDb ?? 0});
+    if (x.port.type !== y.port.type || (x.port.type !== 'OPTICAL' && lossDb !== undefined && lossDb !== 0)) {
       x.wireProblem = x.port.type !== y.port.type ? '连接端口类型不符。' : '此频谱接线尚未建模非零线损。';
     }
   }
@@ -169,6 +179,7 @@ export function compileSpectrumGraph(project: Project, request: SpectrumRequest,
     if (start && !net.invalid) for (const pin of blockedPorts(start,!net.driver)) {
       reject(pin,'接线或模块映射的端口方向与器件信号传播方向冲突。','outside-domain');
     }
+    if (!net.invalid) for (const pin of members) if (pin.wireProblem) reject(pin,pin.wireProblem);
     if (net.driver?.boundarySource && !net.invalid) net.signal = net.driver.boundarySource;
   }
   return { ports, nodes, hierarchy, diagnostics, limits };
