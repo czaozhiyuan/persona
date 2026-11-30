@@ -120,8 +120,7 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
     const pin = excitation.inputPowerDbm === undefined ? unavailable('dBm', '缺少加载输入载波功率。') : budgetValue('dBm', excitation.inputPowerDbm);
     const source = localTerm(cfg.source, offsetHz, pin);
     const terms = [contribution(label(link.from), methods[cfg.source.kind], source, pin)];
-    const limit = point.kind === 'conversion' ? point.noise?.limits[0] : undefined;
-    let blocked = pin.availability === 'unavailable' ? pin : limit && fail(limit.reason, limit.failure);
+    let blocked: BudgetMetric | undefined;
     const bindings = new Map(cfg.stages.map(s => [phaseStageKey(s), s.noise]));
     if (bindings.size !== cfg.stages.length) blocked = fail('同一器件参考面有多个相噪输入。', 'unsupported');
     else if (cfg.stages.some(s => !stages.some(t => phaseStageKey(s) === phaseStageKey(t))))
@@ -132,12 +131,16 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
       const input = bindings.get(phaseStageKey(s)) ?? { kind: 'unknown' };
       const rf = point.kind === 'conversion' ? point.rfStages.find(r => r.edgeIndex === s.edgeIndex) : undefined;
       const segment = point.kind === 'conversion' ? point.segments.find(r => r.eoEdgeIndex === s.edgeIndex) : undefined;
-      const carrier = point.kind === 'rf' ? point.stages[s.edgeIndex].powerDbm :
+      const carrier = !hasDrive ? pin : point.kind === 'rf' ? point.stages[s.edgeIndex].powerDbm :
         point.rfPorts.find(r => signalPortKey(r.endpoint) === signalPortKey(s.input))?.powerDbm ?? unavailable('dBm', '缺少该器件的加载输入载波。');
       const nf = input.kind !== 'white' ? undefined : point.kind === 'rf' ? point.stages[s.edgeIndex+1].incoming?.device?.nfDb :
         segment ? cascadeNoise([segment.noiseStage], s.input, s.output).nfDb : rf?.nfDb;
-      const r = segment && input.kind === 'white' && !cfg.opticalWhiteProjection
-        ? fail('光电加性噪声含强度噪声，须明确选择等分 AM/PM 投影近似。', 'unsupported') : localTerm(input, offsetHz, carrier, nf);
+      let r = localTerm(input, offsetHz, carrier, nf);
+      if (segment && input.kind === 'white' && carrier.availability === 'available') {
+        const limit = segment.noiseStage.limit;
+        if (limit) r = fail(limit.reason, limit.failure);
+        else if (!cfg.opticalWhiteProjection) r = fail('光电加性噪声含强度噪声，须明确选择等分 AM/PM 投影近似。', 'unsupported');
+      }
       terms.push(contribution(label(s.input) + ' → ' + label(s.output), methods[input.kind], r, carrier, nf));
       added = addLevels(added, r);
       whiteOnly &&= input.kind === 'white' || input.kind === 'ideal';
@@ -151,8 +154,13 @@ export const preparePhaseNoise: AnalysisModel['prepare'] = (project, excitation,
     };
   }
   return (id, target) => {
-    if (target.kind !== 'link' || target.endpoint && !project.namedLinks?.some(l => l.id === target.linkId && l.to && signalPortKey(l.to) === signalPortKey(target.endpoint!)))
-      return fail('请选择命名链路的 RF 输出参考面。', 'unsupported');
+    if (target.kind !== 'link') return fail('请选择命名 RF 链路。', 'unsupported');
+    if (target.endpoint) {
+      const link = project.namedLinks?.find(l => l.id === target.linkId);
+      const plane = id === 'phase-source' ? link?.from : link?.to;
+      if (!plane || signalPortKey(plane) !== signalPortKey(target.endpoint))
+        return fail(id === 'phase-source' ? '请选择命名链路的 RF 输入参考面。' : '请选择命名链路的 RF 输出参考面。', 'unsupported');
+    }
     let read = cache.get(target.linkId);
     if (!read) { read = prepare(target.linkId); cache.set(target.linkId, read); }
     return read(id);

@@ -124,3 +124,29 @@ test('a missing MZM Vπ preserves direct measurements at both RF planes without 
   assert.equal(run(incomplete,{...total,offsetHz:10})[0].status,'outside-domain');
   assert.equal(run(complete,{...total,excitation:{inputPowerDbm:20}})[0].status,'outside-domain');
 });
+
+test('normalized residuals need no absolute carrier; mixed calculations keep their measured contributions', () => {
+  const p=project(true);
+  const setup=(second:PhaseInput,source:PhaseInput=known(-130)) => {
+    const input={...config({...defaultPhase,source,stages:[stage('first',known(-140)),stage('second',second)]}),excitation:{}};
+    const reopened=parseProjectJson(serializeProjectJson({...p,analyses:[input]}));
+    return run(reopened,reopened.analyses![0]);
+  };
+  const measured=setup(ideal);
+  near(value(measured[0]),-129.586073148); near(value(measured[1]),-140); near(value(measured[2]),-130);
+  assert.ok(measured[0].phaseContributions!.every(t=>t.inputPowerDbm===undefined));
+  const mixed=setup(white);
+  assert.equal(mixed[0].status,'missing');assert.equal(mixed[1].status,'missing');near(value(mixed[2]),-130);
+  assert.deepEqual(mixed[0].phaseContributions!.map(t=>t.status),['ok','ok','missing']);
+  const thermalSource=setup(ideal,{kind:'thermal'});
+  assert.equal(thermalSource[0].status,'missing');near(value(thermalSource[1]),-140);assert.equal(thermalSource[2].status,'missing');
+});
+
+test('explicit source observations refer to the link input and output observations to its output', () => {
+  const p=project(), base=config({...defaultPhase,source:known(-130),stages:[stage('first',known(-140))]});
+  const read=(metricId:string,portId?:string)=>run(p,{...base,observations:[{metricId,target:{kind:'link',linkId:'test',...(portId&&{endpoint:ref('first',portId)})}}]})[0];
+  for(const [id,port,other] of [['phase-source','IN','OUT'],['phase-total','OUT','IN'],['phase-added','OUT','IN']]) {
+    near(value(read(id,port)),value(read(id)));assert.equal(read(id,other).status,'unsupported');
+    assert.ok(read(id,port).reference.plane.includes(port));
+  }
+});
