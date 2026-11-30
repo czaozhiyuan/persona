@@ -4,7 +4,9 @@ import { resolveOpticalChannel } from '../../model/v1/channels';
 import type { EndpointRef, PortType, Project } from '../../model/v1/types';
 import { supportsDirection } from '../../model/v1/types';
 import { analysisInputs, analysisPointSnapshot, describeAnalysisParameter, listAnalysisParameters } from './analysis-parameters';
-import type { BudgetMetric } from './budget-metric';
+import { budgetValue, type BudgetMetric } from './budget-metric';
+import { readRing, ringResponse } from './microring';
+import { SpectrumError, squaredMagnitude } from './discrete-fourier';
 import { resolveHierarchy } from './hierarchy';
 import { createLinkBudget, type LinkBudgetPoint } from './link-budget';
 import { createOpticalBudget, type OpticalBudget } from './optical-budget';
@@ -180,6 +182,34 @@ export const analysisModels: readonly AnalysisModel[] = [{
     metric('phase-added', 'DUT 新增 SSB PM', 'dBc/Hz', phaseDomain, 'RF', phasePlane),
     metric('phase-source', '输入源 SSB PM', 'dBc/Hz', phaseDomain, 'RF', { ...phasePlane, plane: '相对于加载 RF 输入源载波' }),
     metric('phase-am-pm', '总白噪声 AM+PM / 载波', 'dB/Hz', '含标准源热噪声，等分 AM/PM 估计', 'RF', phasePlane)],
+}, {
+  id: 'microring', name: '微环局部复传输', version: '1', capabilities: ['optical-filter'],
+  ports: [{ role: 'input', type: 'OPTICAL', description: 'IN 单位光场，ADD 保持真空' },
+    { role: 'output', type: 'OPTICAL', description: 'THROUGH 或 DROP' }],
+  parameters: listAnalysisParameters,
+  results: [metric('ring-power','归一化透射功率','ratio','稳态复传输 |H|²','OPTICAL',{plane:'IN → 所选微环输出'}),
+    metric('ring-phase','传输相位','deg','主值相位，零场处无定义','OPTICAL',{plane:'IN → 所选微环输出'})],
+  prepare(project, _excitation, { frequencyGHz }) {
+    const hierarchy = resolveHierarchy(project);
+    return (id,target) => {
+      if (target.kind !== 'port') return unsupported('请选择微环输出端口。');
+      const instance = hierarchy.resolveInstance(target.endpoint.instancePath);
+      if (!instance) return absent('微环实例已不存在。');
+      if (frequencyGHz === undefined) return absent('请输入相对参考谐振的光频偏。');
+      try {
+        const ring = readRing(instance);
+        const port = target.endpoint.portId;
+        if (!instance.definition.ports.some(p => p.id === port)) return absent('观测端口已不存在：' + [...instance.instancePath,port].join('/'));
+        if (port !== 'THROUGH' && !(ring.dual && port === 'DROP')) return unsupported('请选择 THROUGH 或 DROP。');
+        const h = ringResponse(ring,frequencyGHz)[port === 'THROUGH' ? 'through' : 'drop'];
+        if (id === 'ring-power') return budgetValue('ratio',squaredMagnitude(h));
+        return h.re === 0 && h.im === 0 ? unsupported('零场没有确定相位。') : budgetValue('deg',Math.atan2(h.im,h.re)*180/Math.PI);
+      } catch (e) {
+        if (e instanceof SpectrumError) return {failure:e.status,reason:e.message};
+        throw e;
+      }
+    };
+  },
 }];
 
 export function opticalSourceProblem(hierarchy: ReturnType<typeof resolveHierarchy>, { endpoint, channelId }: OpticalSource): InputProblem | undefined {
@@ -242,8 +272,10 @@ export function solveAnalysisPoint(project: Project, config: AnalysisConfigurati
     const meta = observationMetadata(model, metadata, target);
     const endpoint = target.endpoint;
     const port = endpoint && hierarchy.resolveInstance(endpoint.instancePath)?.definition.ports.find(p => p.id === endpoint.portId);
-    const reading = invalid ?? (endpoint && !port ? absent('观测端口已不存在。')
-      : port && port.type !== metadata.portType ? unsupported(`指标「${metadata.name}」需要 ${metadata.portType} 端口，当前是 ${port.type}。`)
+    // A ring validates all its required scattering ports, including stale selected outputs.
+    const genericPort = model.id !== 'microring';
+    const reading = invalid ?? (genericPort && endpoint && !port ? absent('观测端口已不存在。')
+      : genericPort && port && port.type !== metadata.portType ? unsupported(`指标「${metadata.name}」需要 ${metadata.portType} 端口，当前是 ${port.type}。`)
       : evaluate(metricId, target));
     let result: SimulationResult;
     if (!('availability' in reading)) result = simulationFailure(meta, reading.failure, reading.reason);
