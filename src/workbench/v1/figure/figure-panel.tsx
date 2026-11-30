@@ -164,7 +164,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
         : ''
       : sweepExcitations[f.axis].unit;
   const axisValue = f.axis === 'parameter' && binding ? bindingKey(binding) : f.axis;
-  const linked = cfg.modelId === 'link-budget';
+  const linked = model?.capabilities.includes('rf-link');
   const linkTarget = cfg.observations.find((o) => o.target.kind === 'link')?.target;
   const linkId = linkTarget?.kind === 'link' ? linkTarget.linkId : (emptyTarget?.linkId ?? selectedLink ?? project.namedLinks?.[0]?.id ?? '');
   const link = project.namedLinks?.find((l) => l.id === linkId);
@@ -351,7 +351,7 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
             {!model && <option>{cfg.modelId + '/' + cfg.modelVersion}</option>}
             {analysisModels.map((m) => (
               <option key={m.id} value={m.id + '/' + m.version}>
-                {m.id === 'link-budget' ? '链路预算' : m.id === 'optical-port' ? '局部光功率' : m.id} · {m.version}
+                {m.name} · {m.version}
               </option>
             ))}
           </select>
@@ -419,6 +419,13 @@ export function FigurePanel({ store, project, options, selectedLink, locate }: P
               />
             </label>
           </>
+        )}
+        {cfg.modelId === 'dsb-imdd' && (
+          <label>
+            自定义仿真波长 (nm)
+            <input type="number" step="any" placeholder="使用载波波长" value={cfg.customWavelengthNm ?? ''}
+              onChange={(e) => edit({ ...cfg, customWavelengthNm: e.target.value === '' ? undefined : Number(e.target.value) })} />
+          </label>
         )}
         <EndpointSelect
           label="激励光源"

@@ -21,7 +21,7 @@ type InputProblem = { failure: SimulationFailureStatus; reason: string };
 type Evaluation = BudgetMetric | InputProblem;
 export type AnalysisSettings = Pick<AnalysisConfiguration, 'frequencyGHz' | 'customWavelengthNm'>;
 export type AnalysisModel = {
-  id: string; version: string; capabilities: readonly string[];
+  id: string; name: string; version: string; capabilities: readonly string[];
   ports: readonly { role: 'input' | 'output'; type: PortType; description: string }[];
   parameters: typeof listAnalysisParameters;
   results: readonly ResultMetadata[];
@@ -99,12 +99,12 @@ const dsbDomain = '理想无啁啾、小信号双边带强度调制、线性色�
 const dsbPlane = { plane: '相对于同一 RF 链路无色散时的基波响应' };
 
 export const analysisModels: readonly AnalysisModel[] = [{
-  id: 'link-budget', version: '1', capabilities: ['rf-link', 'eo-oe-link'],
+  id: 'link-budget', name: '链路预算', version: '1', capabilities: ['rf-link', 'eo-oe-link'],
   ports: [{ role: 'input', type: 'RF', description: '链路单音激励' }, { role: 'output', type: 'RF', description: '加载输出' },
     { role: 'input', type: 'OPTICAL', description: '可观测的光输入和探测器' }],
   parameters: listAnalysisParameters, results: [gain, rfPower, opticalPower, current, slope, depth], prepare: prepareLink,
 }, {
-  id: 'optical-port', version: '1', capabilities: ['optical-path'],
+  id: 'optical-port', name: '局部光功率', version: '1', capabilities: ['optical-path'],
   ports: [{ role: 'input', type: 'OPTICAL', description: '指定光源' }, { role: 'output', type: 'OPTICAL', description: '观测光端口' }],
   parameters: listAnalysisParameters, results: [opticalPower, current],
   prepare(project, excitation) {
@@ -118,7 +118,7 @@ export const analysisModels: readonly AnalysisModel[] = [{
     };
   },
 }, {
-  id: 'dsb-imdd', version: '1', capabilities: ['chirp-free-small-signal-dsb-imdd'],
+  id: 'dsb-imdd', name: 'DSB IM-DD 色散', version: '1', capabilities: ['rf-link', 'chirp-free-small-signal-dsb-imdd'],
   ports: [{ role: 'input', type: 'RF', description: dsbDomain }, { role: 'output', type: 'RF', description: '直接探测输出' }],
   parameters: listAnalysisParameters, prepare: prepareDsbDispersion,
   results: [metric('dsb-amplitude', '归一化 RF 幅度 H', 'ratio', dsbDomain, 'RF', dsbPlane),
