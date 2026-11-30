@@ -110,7 +110,7 @@ const parameterValue: Check = (value, path) => {
 };
 const parameter = byKind({
   numeric: shape({
-    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'A/W', 'V/W', 'W/V', 'W/A', 'A/V', 'deg', 'ohm', 'ratio', '%'),
+    ...identity, kind: oneOf('numeric'), unit: oneOf('dB', 'dBm', 'V', 'A', 'W', 'GHz', 'nm', 'km', 'ps/(nm·km)', 'A/W', 'V/W', 'W/V', 'W/A', 'A/V', 'deg', 'ohm', 'ratio', '%'),
     valueKind: oneOf('fixed', 'rfCurve', 'channelTable', 'rfValue', 'opticalValue'),
   }, { overridable: boolean, range: shape({}, limits), defaultValue: empirical }),
   enum: shape({ ...identity, kind: oneOf('enum'), options: list(text) }, { overridable: boolean, defaultValue: text }),
@@ -125,7 +125,8 @@ const opticalOptions = { channelIds: channels, gainDb: opticalQuantity };
 const transfer = byKind({
   control: shape({ ...portPair, kind: oneOf('control') }),
   rf: shape({ ...portPair, kind: oneOf('rf') }, { gainDb: rfQuantity, nfDb: rfQuantity }),
-  optical: shape({ ...portPair, kind: oneOf('optical') }, { ...opticalOptions, insertionLossDb: opticalQuantity }),
+  optical: shape({ ...portPair, kind: oneOf('optical') }, { ...opticalOptions, insertionLossDb: opticalQuantity,
+    fiber: shape({ lengthKm: dcQuantity, dispersion: dcQuantity }) }),
   wavelengthConversion: shape({
     ...portPair, kind: oneOf('wavelengthConversion'), fromChannelId: text, toChannelId: text,
   }, { gainDb: opticalQuantity }),
@@ -191,7 +192,7 @@ const analysis = shape({ ...identity, modelId: text, modelVersion: text, observa
     port: shape({ kind: oneOf('port'), endpoint }),
   }),
 })) }, {
-  scanParameters: list(shape({ instancePath, parameterId: text })), frequencyGHz: number,
+  scanParameters: list(shape({ instancePath, parameterId: text })), frequencyGHz: number, customWavelengthNm: number,
   excitation: shape({}, { inputPowerDbm: number, opticalSources: list(shape({ endpoint }, { channelId: text, powerDbm: number })) }),
 });
 const routeIdentity = { modulePath: instancePath, wire: byKind({

@@ -20,5 +20,6 @@ export type AnalysisConfiguration = {
   observations: readonly AnalysisObservation[];
   scanParameters?: readonly ParameterBinding[];
   frequencyGHz?: number;
+  customWavelengthNm?: number;
   excitation?: AnalysisExcitation;
 };

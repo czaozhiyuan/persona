@@ -135,6 +135,14 @@ export const builtInDefinitions = [
     transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', gainDb: parameter('gain') }],
   },
   {
+    kind: 'component', id: 'library-fiber', name: '光纤段', ports: opticalPorts,
+    parameters: [numeric('lengthKm', '光纤长度 L', 'km', { min: 0 }),
+      numeric('dispersion', '色散系数 D', 'ps/(nm·km)'),
+      { ...insertionLoss, name: '整段本征光损耗', defaultValue: fixed(0) }],
+    transfers: [{ kind: 'optical', fromPortId: 'OPT_IN', toPortId: 'OPT_OUT', insertionLossDb: parameter('loss'),
+      fiber: { lengthKm: parameter('lengthKm'), dispersion: parameter('dispersion') } }],
+  },
+  {
     kind: 'component', id: 'library-circulator', iconKey: 'circulator', name: '光环形器',
     ports: [port('P1', 'P1', 'OPTICAL', 'in'), port('P2', 'P2', 'OPTICAL', 'bidirectional'),
       port('P3', 'P3', 'OPTICAL', 'out')],

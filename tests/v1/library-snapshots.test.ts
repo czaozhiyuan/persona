@@ -24,7 +24,7 @@ test('factory templates use the confirmed component, module and enclosure symbol
     'library-rf-gain': 'amplifier', 'library-rf-stage': 'module', 'library-optical-source': 'multiWavelengthSource',
     'library-empty-component': 'component', 'library-empty-module': 'module', 'library-empty-enclosure': 'enclosure',
     'library-laser': 'laser', 'library-dml': 'dml', 'library-mzm': 'mzm', 'library-pd': 'photodiode',
-    'library-optical-switch': 'opticalSwitch', 'library-optical-attenuator': 'opticalAttenuator',
+    'library-optical-switch': 'opticalSwitch', 'library-optical-attenuator': 'opticalAttenuator', 'library-fiber': 'component',
     'library-rf-amplifier': 'amplifier', 'library-rf-attenuator': 'rfAttenuator',
     'library-dc-supply': 'dcSupply', 'library-dc-converter': 'dcConverter', 'library-pcb': 'controlCircuit',
     'library-splitter': 'splitter', 'library-sfp': 'sfp', 'library-wdm': 'component',

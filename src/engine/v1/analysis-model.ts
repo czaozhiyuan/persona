@@ -8,6 +8,7 @@ import type { BudgetMetric } from './budget-metric';
 import { resolveHierarchy } from './hierarchy';
 import { createLinkBudget, type LinkBudgetPoint } from './link-budget';
 import { createOpticalBudget, type OpticalBudget } from './optical-budget';
+import { prepareDsbDispersion } from './dsb-dispersion';
 import { isRfFrequency } from './rf-budget';
 import { simulationFailure, simulationValue } from './simulation-physics';
 import type { SimulationFailureStatus, SimulationReference, SimulationResult, SimulationUnit } from './simulation-physics';
@@ -18,7 +19,7 @@ export type ResultMetadata = {
 };
 type InputProblem = { failure: SimulationFailureStatus; reason: string };
 type Evaluation = BudgetMetric | InputProblem;
-export type AnalysisSettings = { frequencyGHz?: number };
+export type AnalysisSettings = Pick<AnalysisConfiguration, 'frequencyGHz' | 'customWavelengthNm'>;
 export type AnalysisModel = {
   id: string; version: string; capabilities: readonly string[];
   ports: readonly { role: 'input' | 'output'; type: PortType; description: string }[];
@@ -94,6 +95,9 @@ function prepareLink(project: Project, excitation: AnalysisExcitation, { frequen
   };
 }
 
+const dsbDomain = '理想无啁啾、小信号双边带强度调制、线性色散与直接探测';
+const dsbPlane = { plane: '相对于同一 RF 链路无色散时的基波响应' };
+
 export const analysisModels: readonly AnalysisModel[] = [{
   id: 'link-budget', version: '1', capabilities: ['rf-link', 'eo-oe-link'],
   ports: [{ role: 'input', type: 'RF', description: '链路单音激励' }, { role: 'output', type: 'RF', description: '加载输出' },
@@ -113,6 +117,14 @@ export const analysisModels: readonly AnalysisModel[] = [{
       return opticalReading(calculator.calculateLocal({ source: sources[0], to: target.endpoint }), metricId);
     };
   },
+}, {
+  id: 'dsb-imdd', version: '1', capabilities: ['chirp-free-small-signal-dsb-imdd'],
+  ports: [{ role: 'input', type: 'RF', description: dsbDomain }, { role: 'output', type: 'RF', description: '直接探测输出' }],
+  parameters: listAnalysisParameters, prepare: prepareDsbDispersion,
+  results: [metric('dsb-amplitude', '归一化 RF 幅度 H', 'ratio', dsbDomain, 'RF', dsbPlane),
+    metric('dsb-power', '归一化 RF 功率 |H|²', 'ratio', dsbDomain, 'RF', dsbPlane),
+    metric('dsb-first-null', '首个衰落零点', 'GHz', dsbDomain, 'RF', dsbPlane),
+    metric('dsb-link-gain', '含色散的 RF 链路增益', 'dB', dsbDomain, 'RF', gain.reference)],
 }];
 
 export function opticalSourceProblem(hierarchy: ReturnType<typeof resolveHierarchy>, { endpoint, channelId }: OpticalSource): InputProblem | undefined {
