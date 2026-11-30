@@ -125,7 +125,8 @@ const portPair = { fromPortId: text, toPortId: text };
 const opticalOptions = { channelIds: channels, gainDb: opticalQuantity };
 const transfer = byKind({
   control: shape({ ...portPair, kind: oneOf('control') }),
-  rf: shape({ ...portPair, kind: oneOf('rf') }, { gainDb: rfQuantity, nfDb: rfQuantity }),
+  rf: shape({ ...portPair, kind: oneOf('rf') }, { gainDb: rfQuantity, nfDb: rfQuantity,
+    iip3Dbm: (v,p) => v === 'ideal' ? undefined : rfQuantity(v,p), inputP1Dbm: rfQuantity }),
   optical: shape({ ...portPair, kind: oneOf('optical') }, { ...opticalOptions, insertionLossDb: opticalQuantity, noiseRole: oneOf('passive','active'),
     fiber: shape({ lengthKm: dcQuantity, dispersion: dcQuantity }) }),
   wavelengthConversion: shape({

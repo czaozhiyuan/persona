@@ -7,7 +7,7 @@ import type {
 } from '../../../model/v1/analysis';
 import { sweepGrid, type createAnalysisSweepRunner, type SweepAxis, type SweepDefinition } from '../../../engine/v1/analysis-sweep';
 import { sweepValues, type SweepSampling } from '../../../engine/v1/sweep-sampling';
-import { analysisModels, type ResultMetadata } from '../../../engine/v1/analysis-model';
+import { analysisModels, isLocalDistortion, type ResultMetadata } from '../../../engine/v1/analysis-model';
 import type { SimulationResult } from '../../../engine/v1/simulation-physics';
 import type { EndpointRef } from '../../../model/v1/types';
 import type { NamedLink } from '../../../model/v1/topology';
@@ -62,7 +62,7 @@ export function defaultFigure(link?: NamedLink): FigureConfig {
     modelId: 'link-budget',
     modelVersion: '1',
     frequencyGHz: link?.trial?.frequencyGHz ?? 1,
-    excitation: { inputPowerDbm: link?.trial?.inputPowerDbm ?? 0, opticalSources: link?.trial?.opticalSources },
+    excitation: { inputPowerDbm: link?.trial?.inputPowerDbm ?? 0, opticalSources: link?.trial?.opticalSources, noiseBandwidthHz: link?.trial?.noiseBandwidthHz },
     observations: link ? [{ metricId: 'gain', target: { kind: 'link', linkId: link.id } }] : [],
     figure: {
       axis: 'frequencyGHz',
@@ -137,7 +137,7 @@ export function observation(metric: ResultMetadata, modelId: string, linkId: str
     target:
       modelId === 'optical-port'
         ? { kind: 'port' as const, endpoint: endpoint ?? { instancePath: [], portId: '' } }
-        : { kind: 'link' as const, linkId, ...(metric.portType === 'OPTICAL' && { endpoint }) },
+        : { kind: 'link' as const, linkId, ...((metric.portType === 'OPTICAL' || isLocalDistortion(metric.id)) && { endpoint }) },
   };
 }
 

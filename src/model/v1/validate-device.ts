@@ -152,6 +152,10 @@ export function validateDevice(
       validateQuantity(parameters, 'km', route.fiber.lengthKm, ['fixed'], `${context} 光纤长度`, 0);
       validateQuantity(parameters, 'ps/(nm·km)', route.fiber.dispersion, ['fixed'], `${context} 色散系数`);
     }
+    if (route.kind === 'rf') {
+      if (route.iip3Dbm !== undefined && route.iip3Dbm !== 'ideal') validateQuantity(parameters, 'dBm', route.iip3Dbm, kinds, context + ' 输入 IIP3');
+      if (route.inputP1Dbm !== undefined) validateQuantity(parameters, 'dBm', route.inputP1Dbm, kinds, context + ' 输入 P1dB');
+    }
     if (route.kind === 'rf' && route.nfDb !== undefined) validateQuantity(parameters, 'dB', route.nfDb, kinds, `${context} NF`);
     if (route.kind === 'dml') {
       if (route.modulationSlope) validateQuantity(parameters, 'W/V', route.modulationSlope, ['fixed', 'rfCurve'], `${context} K(f)`, 0);

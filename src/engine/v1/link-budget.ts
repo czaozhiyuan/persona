@@ -1,5 +1,6 @@
 import type { NamedLink } from '../../model/v1/topology';
 import type { EndpointRef, Project } from '../../model/v1/types';
+import { distortionBudget, type DistortionBudget } from './distortion-budget';
 import { isDigitalEdge } from './signal-graph';
 import { unavailable } from './budget-metric';
 import type { BudgetMetric } from './budget-metric';
@@ -28,7 +29,7 @@ type UnresolvedPoint = {
   };
 };
 
-export type LinkBudgetPoint = ({ kind: 'rf' } & RfBudget) | ({ kind: 'conversion' } & ConversionBudget) | UnresolvedPoint;
+export type LinkBudgetPoint = ((({ kind: 'rf' } & RfBudget) | ({ kind: 'conversion' } & ConversionBudget)) & { distortion?: DistortionBudget }) | UnresolvedPoint;
 
 /** A complete scan contains every requested frequency, even if a point has no available metrics. */
 export type LinkBudgetScan =
@@ -46,6 +47,8 @@ export function createLinkBudget(project: Project) {
   const resolver = createPathResolver(project);
   const evaluateRf = createRfPathBudget(resolver.graph);
   const evaluateConversion = createConversionPathBudget(resolver.graph);
+  const instances = new Map(resolver.graph.instances.map(s => [JSON.stringify(s.instancePath), s]));
+  const lookup = (ref: EndpointRef) => instances.get(JSON.stringify(ref.instancePath));
 
   function resolveNamedLink(link: NamedLink, conditions: LinkBudgetConditions = {}): PathResult {
     return resolver.resolveNamedLink(link, {
@@ -61,14 +64,24 @@ export function createLinkBudget(project: Project) {
     if (digital) return frequencyGHz => unresolved(frequencyGHz, { status: 'not_rf', endpoint: digital.from.ref,
       reason: '数字光转换仅传递信号方向，请查看光功率与接收余量。' });
     if (path.trace?.conversions.length) {
-      return frequencyGHz => ({ kind: 'conversion', ...evaluateConversion(path, { ...conditions, frequencyGHz }) });
+      return frequencyGHz => {
+        const input = { ...conditions, frequencyGHz };
+        const budget = evaluateConversion(path, input);
+        return { kind: 'conversion', ...budget, distortion: distortionBudget(path.trace!, budget, input, lookup,
+          path.status === 'resolved' ? undefined : path.reason) };
+      };
     }
     const nonRf = path.trace?.steps.find(step => step.port.definition.type !== 'RF');
     if (nonRf) {
       return frequencyGHz => unresolved(frequencyGHz, { status: 'not_rf', endpoint: nonRf.port.ref,
         reason: '射频预算需要纯射频路径，或含电光—光电转换段的路径。' });
     }
-    return frequencyGHz => ({ kind: 'rf', ...evaluateRf(path, { ...conditions, frequencyGHz }) });
+    return frequencyGHz => {
+      const input = { ...conditions, frequencyGHz };
+      const budget = evaluateRf(path, input);
+      return { kind: 'rf', ...budget, distortion: distortionBudget(path.trace!, budget, input, lookup,
+        path.status === 'resolved' ? undefined : path.reason) };
+    };
   }
 
   function calculatePath(path: PathResult, { frequencyGHz, ...conditions }: LinkBudgetInput): LinkBudgetPoint {
