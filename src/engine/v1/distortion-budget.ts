@@ -5,6 +5,7 @@ import { budgetValue, unavailable } from './budget-metric';
 import { resolveEmpiricalValue } from './empirical-value';
 import type { ResolvedInstance } from './hierarchy';
 import type { PathTrace } from './path-resolver';
+import { mzmBias } from './modulator-working-point';
 import { receiverMode } from './receiver-response';
 import type { RfBudget, RfBudgetInput } from './rf-budget';
 import type { ConversionBudget } from './conversion-budget';
@@ -151,6 +152,13 @@ export function distortionBudget(
       const segment = budget.segments.find((s) => s.eoEdgeIndex === i);
       if (segment?.transmitter.kind !== 'mzm') {
         unsupported = '需要完整 MZM → 线性直接探测器转换段。';
+        const vPi = resolveEmpiricalValue('V', t.vPi, conditions, instance);
+        stages.push({
+          input,
+          output,
+          gain: unavailable('dB', unsupported, 'unsupported'),
+          ...mzmDistortion(vPi, mzmBias(t, instance).bias),
+        });
         continue;
       }
       const oe = trace.edges[segment.oeEdgeIndex];

@@ -275,3 +275,46 @@ test('one, two and three actual RF transfers resolve the fixture from each named
   close(results[1], 30 + 10 * Math.log10(1 / (1 / 10 ** 0.5 + 10 ** 1.5 / 0.1)));
   close(results[2], 4.994971657);
 });
+
+test('MZM local compression and intercept survive a link ending at its optical output', () => {
+  const original = mzm(),
+    input = ref('mzm', 'RF_IN'),
+    output = ref('mzm', 'OPT_OUT');
+  const link = { id: 'eo-alone', name: 'MZM only', from: input, to: output };
+  const project = parseProjectJson(serializeProjectJson({ ...original, namedLinks: [...original.namedLinks!, link] }));
+  function readings(linkId: string, drive?: number, bias = 90) {
+    return solveAnalysisPoint(
+      project,
+      {
+        ...config(linkId),
+        excitation: { inputPowerDbm: drive, noiseBandwidthHz: 1 },
+        observations: ['local-input-p1db', 'local-input-iip3', 'cascade-iip3', 'sfdr3-density'].map((metricId) => ({
+          metricId,
+          target: { kind: 'link', linkId, ...(metricId.startsWith('local') && { endpoint: input }) },
+        })),
+      },
+      [{ binding: { instancePath: ['mzm'], parameterId: 'biasDeg' }, value: f(bias) }],
+    ).results.map((r) => r.result);
+  }
+  const local = readings(link.id, -30),
+    full = readings('mzm-link', -30);
+  for (const [i, expected] of [13.595022665, 23.067302503].entries()) {
+    for (const result of [local[i], full[i], readings(link.id)[i]]) {
+      assert.equal(result.status, 'ok');
+      close(result.value, expected);
+    }
+  }
+  assert.deepEqual(
+    local.slice(2).map((r) => r.status),
+    ['unsupported', 'unsupported'],
+  );
+  assert.deepEqual(
+    readings(link.id, -30, 180)
+      .slice(0, 2)
+      .map((r) => r.status),
+    ['unsupported', 'unsupported'],
+  );
+  const budget = createLinkBudget(project).calculateNamedLink(link, { frequencyGHz: 1, inputPowerDbm: -30 });
+  assert.equal(budget.kind, 'conversion');
+  assert.deepEqual(budget.distortion!.stages[0].output, output);
+});

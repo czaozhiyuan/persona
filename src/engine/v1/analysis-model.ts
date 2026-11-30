@@ -76,7 +76,7 @@ function prepareLink(project: Project, excitation: AnalysisExcitation, { frequen
     if (frequencyGHz === undefined) return absent('缺少分析频率。');
     if (!Number.isFinite(frequencyGHz)) return { failure: 'numerical-failure', reason: '频率不是有限数值。' };
     if (!isRfFrequency(frequencyGHz)) return { failure: 'outside-domain', reason: '已有预算适用于 0–67 GHz。' };
-    if (excitation.inputPowerDbm === undefined && (metricId === gain.id || metricId === rfPower.id || metricId === depth.id || !excitation.opticalSources?.length))
+    if (!isLocalDistortion(metricId) && excitation.inputPowerDbm === undefined && (metricId === gain.id || metricId === rfPower.id || metricId === depth.id || !excitation.opticalSources?.length))
       return absent('请显式提供激励。');
     let point = cache.get(link.id);
     if (!point) {
