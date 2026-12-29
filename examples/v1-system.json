@@ -2328,6 +2328,34 @@
               "kind": "link",
               "linkId": "full"
             }
+          },
+          {
+            "metricId": "local-input-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "full",
+              "endpoint": {
+                "instancePath": [
+                  "TX_A",
+                  "mzm"
+                ],
+                "portId": "RF_IN"
+              }
+            }
+          },
+          {
+            "metricId": "local-input-p1db",
+            "target": {
+              "kind": "link",
+              "linkId": "full",
+              "endpoint": {
+                "instancePath": [
+                  "TX_A",
+                  "mzm"
+                ],
+                "portId": "RF_IN"
+              }
+            }
           }
         ],
         "figure": {
@@ -2429,6 +2457,34 @@
             "target": {
               "kind": "link",
               "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "local-input-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf",
+              "endpoint": {
+                "instancePath": [
+                  "TX_A",
+                  "rf10"
+                ],
+                "portId": "IN"
+              }
+            }
+          },
+          {
+            "metricId": "local-input-p1db",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf",
+              "endpoint": {
+                "instancePath": [
+                  "TX_A",
+                  "rf10"
+                ],
+                "portId": "IN"
+              }
             }
           }
         ],
@@ -2587,6 +2643,34 @@
             "target": {
               "kind": "link",
               "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "local-input-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "draft",
+              "endpoint": {
+                "instancePath": [
+                  "TX_B",
+                  "mzm"
+                ],
+                "portId": "RF_IN"
+              }
+            }
+          },
+          {
+            "metricId": "local-input-p1db",
+            "target": {
+              "kind": "link",
+              "linkId": "draft",
+              "endpoint": {
+                "instancePath": [
+                  "TX_B",
+                  "mzm"
+                ],
+                "portId": "RF_IN"
+              }
             }
           }
         ],

@@ -183,6 +183,7 @@ export function readTransfer(data: FormData, transfer: Transfer): Transfer {
     case 'eo': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), supplyPortId: choice(data, 'supply') || undefined,
       insertionLossDb: readQuantity(data, 'insertionLoss', opticalKinds), vPi: readQuantity(data, 'vPi', rfKinds), biasDeg: readQuantity(data, 'biasDeg', ['fixed']) };
     case 'dml': return { ...transfer, ...ports, channelIds: channelList(data, 'channels'), mode: readDmlMode(choice(data, 'dmlMode')),
+      iip3Dbm: readQuantity(data, 'iip3', rfKinds), inputP1Dbm: readQuantity(data, 'inputP1', rfKinds),
       modulationSlope: data.has('slopeKind') ? readQuantity(data, 'slope', rfKinds) : transfer.modulationSlope,
       biasCurrent: data.has('biasCurrentKind') ? readQuantity(data, 'biasCurrent', ['fixed']) : transfer.biasCurrent,
       thresholdCurrent: data.has('thresholdCurrentKind') ? readQuantity(data, 'thresholdCurrent', ['fixed']) : transfer.thresholdCurrent,
@@ -287,10 +288,14 @@ function TransferForm({ transfer, definition, effective, occurrences = [], save,
       <QuantityField name="gain" label="增益" kinds={rfKinds} value={transfer.gainDb} parameters={parameters}
         onCurveApply={draft ? undefined : gainDb => saveCurve({ ...transfer, gainDb })} />
       <label><input type="checkbox" name="idealIip3" checked={idealIip3} onChange={e => setIdealIip3(e.target.checked)} />理想三阶线性级（IIP3 为 ∞）</label>
-      <QuantityField hidden={idealIip3} name="iip3" label="输入 IIP3（dBm/每音）" unit="dBm" kinds={rfKinds}
+    </>}
+    {(transfer.kind === 'rf' || transfer.kind === 'dml') && <>
+      <QuantityField hidden={transfer.kind === 'rf' && idealIip3} name="iip3" label="输入 IIP3（dBm/每音）" unit="dBm" kinds={rfKinds}
         value={transfer.iip3Dbm === 'ideal' ? undefined : transfer.iip3Dbm} parameters={parameters}
         onCurveApply={draft ? undefined : iip3Dbm => saveCurve({ ...transfer, iip3Dbm })} />
       <QuantityField name="inputP1" label="输入 P1dB（dBm/单音）" unit="dBm" kinds={rfKinds} value={transfer.inputP1Dbm} parameters={parameters} onCurveApply={draft ? undefined : inputP1Dbm => saveCurve({ ...transfer,inputP1Dbm })} />
+    </>}
+    {transfer.kind === 'rf' && <>
       <QuantityField name="nf" label="噪声系数" kinds={rfKinds} value={transfer.nfDb} parameters={parameters}
         onCurveApply={draft ? undefined : nfDb => saveCurve({ ...transfer, nfDb })} />
     </>}

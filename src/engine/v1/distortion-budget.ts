@@ -148,16 +148,19 @@ export function distortionBudget(
         port.powerDbm.value >= p1.value;
       const limit = compressed || rating?.status === 'above_max' ? 'RF 输入达到压缩点或超过额定范围。' : undefined;
       stages.push({ input, output, gain, p1, iip3, limit });
-    } else if (t.kind === 'eo' && 'segments' in budget) {
+    } else if ((t.kind === 'eo' || t.kind === 'dml') && 'segments' in budget) {
       const segment = budget.segments.find((s) => s.eoEdgeIndex === i);
-      if (segment?.transmitter.kind !== 'mzm') {
-        unsupported = '需要完整 MZM → 线性直接探测器转换段。';
-        const vPi = resolveEmpiricalValue('V', t.vPi, conditions, instance);
+      const local = t.kind === 'dml'
+        ? { iip3: resolveEmpiricalValue('dBm', t.iip3Dbm, conditions, instance),
+            p1: resolveEmpiricalValue('dBm', t.inputP1Dbm, conditions, instance) }
+        : mzmDistortion(resolveEmpiricalValue('V', t.vPi, conditions, instance), mzmBias(t, instance).bias);
+      if (!segment) {
+        unsupported = '需要完整调制器 → 线性直接探测器转换段。';
         stages.push({
           input,
           output,
           gain: unavailable('dB', unsupported, 'unsupported'),
-          ...mzmDistortion(vPi, mzmBias(t, instance).bias),
+          ...local,
         });
         continue;
       }
@@ -182,7 +185,10 @@ export function distortionBudget(
         })
       )
         unsupported = '有源、变频或未声明线性损耗的光路径缺少失真模型。';
-      const limit =
+      const drive = budget.rfPorts.find((port) => same(port.endpoint, input))?.powerDbm;
+      const compressed = t.kind === 'dml' && local.p1.availability === 'available' &&
+        drive?.availability === 'available' && drive.value >= local.p1.value;
+      const limit = compressed ? '直调激光器输入达到单音压缩点。' :
         segment.extrapolated ||
         segment.inputRating?.status === 'above_max' ||
         segment.optical?.stages.some((s) => s.rating?.status === 'above_max')
@@ -192,10 +198,10 @@ export function distortionBudget(
         input,
         output: oe.to.ref,
         gain: segment.gainDb,
-        ...mzmDistortion(segment.transmitter.vPi, segment.transmitter.bias),
+        ...local,
         limit,
       });
-    } else if (t.kind === 'dml' || t.kind === 'wavelengthConversion')
+    } else if (t.kind === 'wavelengthConversion')
       unsupported = '该转换类型缺少适用的基波失真模型。';
   }
   if (

@@ -46,7 +46,7 @@ export type Transfer =
   })
   | (PortPair & ChannelFilter & { kind: 'dml'; modulationSlope?: Quantity<RfValue>; mode?: Quantity<DmlMode>;
     biasCurrent?: Quantity<FixedValue>; thresholdCurrent?: Quantity<FixedValue>; slopeEfficiency?: Quantity<FixedValue>;
-    currentDrive?: Quantity<RfValue> })
+    currentDrive?: Quantity<RfValue>; iip3Dbm?: Quantity<RfValue>; inputP1Dbm?: Quantity<RfValue> })
   | (PortPair & ChannelFilter & {
     kind: 'oe';
     receiver?: Quantity<ReceiverMode>;

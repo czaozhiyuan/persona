@@ -52,8 +52,8 @@ const inputReference = { plane: '链路加载输入', impedanceOhm: 50, powerBas
 export const isLocalDistortion = (id: string) => id === 'local-input-p1db' || id === 'local-input-iip3';
 const localReference = { ...inputReference, plane: '所选器件的加载 RF 输入' };
 const distortionMetrics = [
-  metric('local-input-p1db','局部输入 P1dB（单音）','dBm','RF 声明的单音输入压缩点；理想无记忆 MZM 求 2J₁(m)/m = 10^(−1/20) 首个正根，Pin=(mVπ/π)²/(2R)','RF',localReference),
-  metric('local-input-iip3','局部输入 IIP3（每音）','dBm','等幅小信号双音；RF 声明的输入截点或理想 MZM 每音 4Vπ²/(π²R) W','RF',localReference),
+  metric('local-input-p1db','局部输入 P1dB（单音）','dBm','RF 或 DML 声明的单音输入压缩点；理想无记忆 MZM 求 2J₁(m)/m = 10^(−1/20) 首个正根，Pin=(mVπ/π)²/(2R)','RF',localReference),
+  metric('local-input-iip3','局部输入 IIP3（每音）','dBm','等幅小信号双音；RF 或 DML 声明的输入截点或理想 MZM 每音 4Vπ²/(π²R) W','RF',localReference),
   metric('cascade-iip3','级联输入 IIP3（每音）','dBm',distortionMethod,'RF',inputReference),
   metric('iip3-total','IIP3 对应双音总输入功率','dBm',distortionMethod,'RF',{...inputReference,powerBasis:'total'}),
   metric('sfdr3-density','SFDR3 密度','dB·Hz^(2/3)','(2/3)·(IIP3每音,dBm − Nin,dBm/Hz)，Nin 来自含源输入折算总噪声 PSD','RF',inputReference),
