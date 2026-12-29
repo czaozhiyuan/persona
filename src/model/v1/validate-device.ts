@@ -142,7 +142,7 @@ export function validateDevice(
       requireValid(channelSetsOverlap(supply, to) && (!route.channelIds || !supply.channelIds
         || route.channelIds.every(id => supply.channelIds?.includes(id))), `${context}: 供光通道不匹配`);
     }
-    const kinds = route.kind === 'rf' ? ['fixed', 'rfCurve'] as const : ['fixed', 'channelTable'] as const;
+    const kinds = route.kind === 'rf' || route.kind === 'dml' ? ['fixed', 'rfCurve'] as const : ['fixed', 'channelTable'] as const;
     if ((route.kind === 'rf' || route.kind === 'oe') && route.phaseDeg)
       validateQuantity(parameters, 'deg', route.phaseDeg, ['fixed','rfCurve'], context + ' 正频率传输相位');
     if ('gainDb' in route && route.gainDb !== undefined) validateQuantity(parameters, 'dB', route.gainDb, kinds, context);
@@ -154,7 +154,7 @@ export function validateDevice(
       validateQuantity(parameters, 'km', route.fiber.lengthKm, ['fixed'], `${context} 光纤长度`, 0);
       validateQuantity(parameters, 'ps/(nm·km)', route.fiber.dispersion, ['fixed'], `${context} 色散系数`);
     }
-    if (route.kind === 'rf') {
+    if (route.kind === 'rf' || route.kind === 'dml') {
       if (route.iip3Dbm !== undefined && route.iip3Dbm !== 'ideal') validateQuantity(parameters, 'dBm', route.iip3Dbm, kinds, context + ' 输入 IIP3');
       if (route.inputP1Dbm !== undefined) validateQuantity(parameters, 'dBm', route.inputP1Dbm, kinds, context + ' 输入 P1dB');
     }

@@ -4285,6 +4285,30 @@
               "kind": "fixed",
               "value": -145
             }
+          },
+          {
+            "id": "iip3",
+            "name": "输入 IIP3（每音，估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 11.11
+            }
+          },
+          {
+            "id": "inputP1",
+            "name": "输入 P1dB（单音，估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": -1
+            }
           }
         ],
         "transfers": [
@@ -4295,6 +4319,14 @@
             "modulationSlope": {
               "kind": "parameter",
               "parameterId": "slope"
+            },
+            "iip3Dbm": {
+              "kind": "parameter",
+              "parameterId": "iip3"
+            },
+            "inputP1Dbm": {
+              "kind": "parameter",
+              "parameterId": "inputP1"
             }
           }
         ],
@@ -13506,6 +13538,36 @@
               "kind": "link",
               "linkId": "e7a4b75c-8f6b-4b45-af04-d7d2271558c3"
             }
+          },
+          {
+            "metricId": "local-input-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "e7a4b75c-8f6b-4b45-af04-d7d2271558c3",
+              "endpoint": {
+                "instancePath": [
+                  "a9d58a22-2f7a-40b2-8693-cc63e5fce18b",
+                  "8993a527-a523-41fb-98ac-b1500a000aae",
+                  "bf91d8af-150d-4429-b22f-91b6a7df8768"
+                ],
+                "portId": "RF_IN"
+              }
+            }
+          },
+          {
+            "metricId": "local-input-p1db",
+            "target": {
+              "kind": "link",
+              "linkId": "e7a4b75c-8f6b-4b45-af04-d7d2271558c3",
+              "endpoint": {
+                "instancePath": [
+                  "a9d58a22-2f7a-40b2-8693-cc63e5fce18b",
+                  "8993a527-a523-41fb-98ac-b1500a000aae",
+                  "bf91d8af-150d-4429-b22f-91b6a7df8768"
+                ],
+                "portId": "RF_IN"
+              }
+            }
           }
         ],
         "figure": {
@@ -13668,6 +13730,36 @@
               "kind": "link",
               "linkId": "d05d25c5-6a30-47d8-b232-b7c0ec2e76f5"
             }
+          },
+          {
+            "metricId": "local-input-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "d05d25c5-6a30-47d8-b232-b7c0ec2e76f5",
+              "endpoint": {
+                "instancePath": [
+                  "a9d58a22-2f7a-40b2-8693-cc63e5fce18b",
+                  "271e48a0-c799-4b9b-b975-be76d93c8d65",
+                  "bf91d8af-150d-4429-b22f-91b6a7df8768"
+                ],
+                "portId": "RF_IN"
+              }
+            }
+          },
+          {
+            "metricId": "local-input-p1db",
+            "target": {
+              "kind": "link",
+              "linkId": "d05d25c5-6a30-47d8-b232-b7c0ec2e76f5",
+              "endpoint": {
+                "instancePath": [
+                  "a9d58a22-2f7a-40b2-8693-cc63e5fce18b",
+                  "271e48a0-c799-4b9b-b975-be76d93c8d65",
+                  "bf91d8af-150d-4429-b22f-91b6a7df8768"
+                ],
+                "portId": "RF_IN"
+              }
+            }
           }
         ],
         "figure": {
@@ -13801,6 +13893,64 @@
                 ],
                 "portId": "OPT_OUT"
               }
+            }
+          },
+          {
+            "metricId": "local-input-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "fb7a1d7f-f994-4995-ab6b-1a20779229d8",
+              "endpoint": {
+                "instancePath": [
+                  "77234a3e-976f-4039-b7d0-c29631687211",
+                  "b4576500-0ea1-4f5b-a6e7-f40d2954b29d",
+                  "3c73cb31-e9c5-44ab-bf9a-aaf7d4c96c1a"
+                ],
+                "portId": "RF_IN"
+              }
+            }
+          },
+          {
+            "metricId": "local-input-p1db",
+            "target": {
+              "kind": "link",
+              "linkId": "fb7a1d7f-f994-4995-ab6b-1a20779229d8",
+              "endpoint": {
+                "instancePath": [
+                  "77234a3e-976f-4039-b7d0-c29631687211",
+                  "b4576500-0ea1-4f5b-a6e7-f40d2954b29d",
+                  "3c73cb31-e9c5-44ab-bf9a-aaf7d4c96c1a"
+                ],
+                "portId": "RF_IN"
+              }
+            }
+          },
+          {
+            "metricId": "cascade-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "fb7a1d7f-f994-4995-ab6b-1a20779229d8"
+            }
+          },
+          {
+            "metricId": "iip3-total",
+            "target": {
+              "kind": "link",
+              "linkId": "fb7a1d7f-f994-4995-ab6b-1a20779229d8"
+            }
+          },
+          {
+            "metricId": "sfdr3-density",
+            "target": {
+              "kind": "link",
+              "linkId": "fb7a1d7f-f994-4995-ab6b-1a20779229d8"
+            }
+          },
+          {
+            "metricId": "sfdr3-band",
+            "target": {
+              "kind": "link",
+              "linkId": "fb7a1d7f-f994-4995-ab6b-1a20779229d8"
             }
           }
         ],

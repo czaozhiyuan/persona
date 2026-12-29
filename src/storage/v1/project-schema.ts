@@ -137,7 +137,8 @@ const transfer = byKind({
   digitalRx: shape({ ...portPair, kind: oneOf('digitalRx') }, { channelIds: channels, sensitivityDbm: opticalQuantity, overloadDbm: opticalQuantity }),
   dml: shape({ ...portPair, kind: oneOf('dml') }, { channelIds: channels, modulationSlope: rfQuantity,
     mode: (value, path) => typeof value === 'string' ? oneOf(...dmlModes)(value, path) : parameterRef(value, path),
-    biasCurrent: dcQuantity, thresholdCurrent: dcQuantity, slopeEfficiency: dcQuantity, currentDrive: rfQuantity }),
+    biasCurrent: dcQuantity, thresholdCurrent: dcQuantity, slopeEfficiency: dcQuantity, currentDrive: rfQuantity,
+    iip3Dbm: rfQuantity, inputP1Dbm: rfQuantity }),
   eo: shape({ ...portPair, kind: oneOf('eo') }, {
     channelIds: channels, supplyPortId: text, insertionLossDb: opticalQuantity, vPi: rfQuantity, biasDeg: dcQuantity,
   }),

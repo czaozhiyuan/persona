@@ -55,7 +55,9 @@ Get-FileHash artifacts/v1/persona-v1.html -Algorithm SHA256
 
 旧工程或器件库使用 `dcSupply: { portId, capacity }` 时，导入会提示旧单路结构并保留原文件。若旧库保存在当前浏览器，可在「管理器件库」中选择「导出浏览器原始库 JSON」。转换时先保留备份，把器件的 `dcSupply` 改为 `true`，将原来的额定容量写入对应输出端口的 `supplyCapacity`（例如 `{"unit":"W","value":{"kind":"fixed","value":7}}`），在该端口的 `outputVoltageV` 填写实际固定电压。检查该器件的全部直流输出，每个都会独立供电。旧实例采用不同电压或容量时，应先拆分为独立定义。
 
-从器件库拖入「直调激光器（DML）」时，把 RF 驱动接到射频输入，把光输出经实际光路接到 PD。平均输出光功率 P0（dBm）取自激光器光输出端口。加载 50 Ω 的直调系数 K（W/V）可填固定值或按频率编辑曲线。在「参数计算」选取 RF 端点和光通道，可查看 RF 增益、PD 输出和逐级光功率。以 RF 端口为起点的链路默认使用 0 dBm 输入功率，可在链路预算中修改并保存试算条件。改变实际偏置后应检查 K 是否仍适用于新的工作点。
+从器件库拖入「直调激光器（DML）」时，把 RF 驱动接到射频输入，把光输出经实际光路接到 PD。平均输出光功率 P0（dBm）取自激光器光输出端口。加载 50 Ω 的直调系数 K（W/V）可填固定值或按频率编辑曲线。在「参数计算」选取 RF 端点和光通道，可查看 RF 增益、PD 输出和逐级光功率。以 RF 端口为起点的链路默认使用 0 dBm 输入功率，可在链路预算中修改并保存试算条件。改变偏置后应重新核对 K、IIP3 和 P1dB。
+
+在 DML 实例参数中填写加载 50 Ω 输入 IIP3（等幅双音，每音 dBm）和可选的输入 P1dB（单音 dBm）。可用固定值或按频率线性插值的曲线。旧工程可在器件定义的直调传输中直接填写。将发射端至线性 PD 的射频增益用于后级折算，发射端 IIP3 不应包含后级放大器。缺少 IIP3 时不推算级联截点和 SFDR3。缺少 P1dB 时跳过该压缩检查，输入达到有效 P1dB 时停止外推。选择「链路预算 → 失真预算」查看逐级指标。
 
 ### V1 示例验收
 
@@ -76,8 +78,14 @@ Get-FileHash artifacts/v1/persona-v1.html -Algorithm SHA256
 ### 两个示例的估算边界
 
 - 采用 50 Ω、1 MHz 等效噪声带宽，外部测量噪声按 290 K 的 kT。连续光源 RIN 取 −155 dB/Hz，直调取 −145 dB/Hz，参考 [ORTE 1310 nm](https://www.orte-photonics88.com/caseinfo-1310nm-dfb-lasers.html) 和 [Optilab DFB](https://media.digikey.com/pdf/Data%20Sheets/Optilab%20PDFs/DFB-1550H-PM.pdf)。MZM 偏置 90°。PD 暗电流取 10 nA，量级参考 [Coherent 20 GHz PD](https://www.coherent.com/content/dam/coherent/site/en/resources/datasheet/networking/20ghz-ultra-high-power-photodetector.pdf)。外接 50 Ω 无额外有源接收噪声，备用有源模式的 500 V/W 不参与默认计算。
-- 放大级输入 P1dB / IIP3 估为 1 / 13 dBm，参考 [HMC606](https://www.analog.com/en/products/hmc606-die.html) 的输出指标减去其增益。保留各级原增益与 NF。直调模型不提供整链路基波失真、IIP3 或 SFDR3。固定参数仅用于工作点估算，不能推断全频段性能。
+- 放大级输入 P1dB / IIP3 估为 1 / 13 dBm，参考 [HMC606](https://www.analog.com/en/products/hmc606-die.html) 的输出指标减去其增益。保留各级原增益与 NF。固定参数仅用于工作点估算，不能推断全频段性能。
 - 新增输入范围仅作示例告警阈值。交流按 ±10%，直流按 ±5%，放大器按输入压缩点，MZM 射频取 10 dBm，直调射频取 0 dBm，PD 光输入取 10 dBm，其他无额定值的无源光输入及供光口取 20 dBm。所有补值均为工程假设，跨波段资料仅参考量级，不能作为实际器件额定值或实测数据。
+
+### 直调失真示例
+
+[ViaLiteHD L 波段 50 Ω 链路数据表](https://www.gps-world.biz/wp-content/uploads/2022/08/ViaLiteHD_L_Band_Datasheet_HRx-Lx-DS3.pdf#page=2) 在 1.2 GHz 给出整机典型输入 IP3 为 11 dBm、P1dB 为 −1 dBm。示例将其作为 1.5 GHz 工程估算的参考。按本例接收放大器 IIP3 13 dBm、前置转换增益 −13.959 dB，利用同向三阶叠加公式扣除后级贡献，得到发射端等效 IIP3 约 11.11 dBm。假设发射端先压缩，独立取 P1dB −1 dBm。二者均非裸激光器实测值。保留原链路噪声与增益，故本例整链路 IIP3 约 11.00 dBm、SFDR3 密度 95.25 dB·Hz^(2/3)、1 MHz 带内 55.25 dB。
+
+两工程的输入扫描均含局部 IIP3、P1dB，观察面为调制器输入或纯 RF 链路的第一级输入。其他级可在失真预算表中逐级查看。
 
 ### 光电系统示例
 
