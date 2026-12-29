@@ -1,0 +1,2607 @@
+{
+  "format": "persona-project",
+  "schemaVersion": 2,
+  "project": {
+    "id": "v1-example",
+    "name": "V1 光电系统与布局（示例参数）",
+    "rootModuleDefinitionId": "system",
+    "componentDefinitions": [
+      {
+        "kind": "component",
+        "id": "rf-source",
+        "name": "射频信号源",
+        "ports": [
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "RF",
+            "direction": "out"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "mzm",
+        "iconKey": "mzm",
+        "name": "调制器（MZM）",
+        "ports": [
+          {
+            "id": "RF_IN",
+            "name": "射频输入",
+            "type": "RF",
+            "direction": "in",
+            "inputRating": {
+              "unit": "dBm",
+              "max": 10
+            }
+          },
+          {
+            "id": "SUPPLY",
+            "name": "供光输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "id": "insertionLoss",
+            "name": "最大透过状态光插损",
+            "kind": "numeric",
+            "unit": "dB",
+            "valueKind": "opticalValue",
+            "range": {
+              "min": 0
+            },
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "overridable": true
+          },
+          {
+            "id": "vPi",
+            "name": "RF 半波电压 Vπ",
+            "kind": "numeric",
+            "unit": "V",
+            "valueKind": "rfValue",
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 5
+            },
+            "overridable": true,
+            "range": {
+              "min": 5e-324
+            }
+          },
+          {
+            "id": "biasDeg",
+            "name": "臂间偏置",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 90
+            }
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "eo",
+            "fromPortId": "RF_IN",
+            "toPortId": "OUT",
+            "supplyPortId": "SUPPLY",
+            "insertionLossDb": {
+              "kind": "parameter",
+              "parameterId": "insertionLoss"
+            },
+            "vPi": {
+              "kind": "parameter",
+              "parameterId": "vPi"
+            },
+            "biasDeg": {
+              "kind": "parameter",
+              "parameterId": "biasDeg"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "pd",
+        "iconKey": "photodiode",
+        "name": "探测器（PD）",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 10
+            }
+          },
+          {
+            "id": "RF_OUT",
+            "name": "射频输出",
+            "type": "RF",
+            "direction": "out"
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "oe",
+            "fromPortId": "IN",
+            "toPortId": "RF_OUT",
+            "receiver": "external50",
+            "responsivity": {
+              "kind": "parameter",
+              "parameterId": "responsivity"
+            },
+            "responseDb": {
+              "kind": "fixed",
+              "value": 0
+            },
+            "darkCurrent": {
+              "kind": "parameter",
+              "parameterId": "dark"
+            },
+            "addedNoisePsd": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "responsivity",
+            "name": "响应度",
+            "kind": "numeric",
+            "unit": "A/W",
+            "valueKind": "opticalValue",
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 0.8
+            },
+            "overridable": true,
+            "range": {
+              "min": 0
+            }
+          },
+          {
+            "id": "dark",
+            "name": "暗电流（估算）",
+            "unit": "A",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1e-8
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "layoutDemo-mzm-optical",
+        "iconKey": "mzm",
+        "name": "马赫–曾德尔调制器",
+        "ports": [
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "deviceDemo-rf-pcb",
+        "iconKey": "controlCircuit",
+        "physicalFootprint": {
+          "widthMm": 80,
+          "depthMm": 55
+        },
+        "name": "射频电路板",
+        "ports": [
+          {
+            "id": "RF_IN",
+            "name": "射频输入",
+            "type": "RF",
+            "direction": "in",
+            "inputRating": {
+              "unit": "dBm",
+              "max": 10
+            }
+          },
+          {
+            "id": "RF_OUT",
+            "name": "射频输出",
+            "type": "RF",
+            "direction": "out"
+          },
+          {
+            "id": "CTRL",
+            "name": "控制端口",
+            "type": "CONTROL",
+            "direction": "in"
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "rf",
+            "fromPortId": "RF_IN",
+            "toPortId": "RF_OUT",
+            "gainDb": {
+              "kind": "rfCurve",
+              "points": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  67,
+                  -2
+                ]
+              ]
+            },
+            "nfDb": {
+              "kind": "fixed",
+              "value": 2
+            },
+            "iip3Dbm": {
+              "kind": "parameter",
+              "parameterId": "iip3"
+            },
+            "inputP1Dbm": {
+              "kind": "parameter",
+              "parameterId": "p1"
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "iip3",
+            "name": "输入三阶截点（估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 13
+            }
+          },
+          {
+            "id": "p1",
+            "name": "输入 1 dB 压缩点（估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "deviceDemo-mzm",
+        "iconKey": "mzm",
+        "name": "外部供光调制器（MZM）",
+        "ports": [
+          {
+            "id": "RF_IN",
+            "name": "射频输入",
+            "type": "RF",
+            "direction": "in",
+            "inputRating": {
+              "unit": "dBm",
+              "max": 10
+            }
+          },
+          {
+            "id": "LASER_IN",
+            "name": "激光输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH30"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH30"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "id": "modulatorLoss",
+            "name": "最大透过状态光插损",
+            "kind": "numeric",
+            "unit": "dB",
+            "valueKind": "fixed",
+            "range": {
+              "min": 0,
+              "max": 20
+            },
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "overridable": true
+          },
+          {
+            "id": "biasDeg",
+            "name": "臂间偏置",
+            "unit": "deg",
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 90
+            }
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "eo",
+            "fromPortId": "RF_IN",
+            "toPortId": "OPT_OUT",
+            "supplyPortId": "LASER_IN",
+            "channelIds": [
+              "DWDM_CH30"
+            ],
+            "insertionLossDb": {
+              "kind": "parameter",
+              "parameterId": "modulatorLoss"
+            },
+            "biasDeg": {
+              "kind": "parameter",
+              "parameterId": "biasDeg"
+            },
+            "vPi": {
+              "kind": "fixed",
+              "value": 5
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "deviceDemo-pd850",
+        "iconKey": "photodiode",
+        "name": "850 nm 探测器（PD）",
+        "ports": [
+          {
+            "id": "OPT_IN",
+            "name": "光输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "MM850"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 10
+            }
+          },
+          {
+            "id": "RF_OUT",
+            "name": "射频输出",
+            "type": "RF",
+            "direction": "out"
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "oe",
+            "fromPortId": "OPT_IN",
+            "toPortId": "RF_OUT",
+            "receiver": "external50",
+            "responsivity": {
+              "kind": "fixed",
+              "value": 0.55
+            },
+            "responseDb": {
+              "kind": "fixed",
+              "value": 0
+            },
+            "darkCurrent": {
+              "kind": "parameter",
+              "parameterId": "dark"
+            },
+            "addedNoisePsd": {
+              "kind": "fixed",
+              "value": 0
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "dark",
+            "name": "暗电流（估算）",
+            "unit": "A",
+            "range": {
+              "min": 0
+            },
+            "kind": "numeric",
+            "valueKind": "fixed",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1e-8
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "deviceDemo-mux",
+        "name": "光合波器（CWDM/DWDM）",
+        "ports": [
+          {
+            "id": "IN_1371",
+            "name": "1371 nm 输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "CWDM_1371"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "IN_28",
+            "name": "CH28 输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH28"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "IN_30",
+            "name": "CH30 输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH30"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "COMMON",
+            "name": "公共端口",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "CWDM_1371",
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "optical",
+            "fromPortId": "IN_1371",
+            "toPortId": "COMMON",
+            "channelIds": [
+              "CWDM_1371"
+            ],
+            "noiseRole": "passive",
+            "insertionLossDb": {
+              "kind": "fixed",
+              "value": 1
+            }
+          },
+          {
+            "kind": "optical",
+            "fromPortId": "IN_28",
+            "toPortId": "COMMON",
+            "channelIds": [
+              "DWDM_CH28"
+            ],
+            "noiseRole": "passive",
+            "insertionLossDb": {
+              "kind": "fixed",
+              "value": 1
+            }
+          },
+          {
+            "kind": "optical",
+            "fromPortId": "IN_30",
+            "toPortId": "COMMON",
+            "channelIds": [
+              "DWDM_CH30"
+            ],
+            "noiseRole": "passive",
+            "insertionLossDb": {
+              "kind": "fixed",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "deviceDemo-demux",
+        "name": "光分波器（DWDM）",
+        "ports": [
+          {
+            "id": "COMMON",
+            "name": "公共端口",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "OUT_28",
+            "name": "CH28 输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28"
+            ]
+          },
+          {
+            "id": "OUT_30",
+            "name": "CH30 输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH30"
+            ]
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "optical",
+            "fromPortId": "COMMON",
+            "toPortId": "OUT_28",
+            "channelIds": [
+              "DWDM_CH28"
+            ],
+            "noiseRole": "passive",
+            "insertionLossDb": {
+              "kind": "fixed",
+              "value": 1
+            }
+          },
+          {
+            "kind": "optical",
+            "fromPortId": "COMMON",
+            "toPortId": "OUT_30",
+            "channelIds": [
+              "DWDM_CH30"
+            ],
+            "noiseRole": "passive",
+            "insertionLossDb": {
+              "kind": "fixed",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "deviceDemo-switch",
+        "iconKey": "opticalSwitch",
+        "name": "1×2 光开关",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ],
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "OUT_A",
+            "name": "A 路输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          },
+          {
+            "id": "OUT_B",
+            "name": "B 路输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          }
+        ],
+        "switchStates": [
+          {
+            "id": "a",
+            "name": "选通 A 路",
+            "routes": [
+              {
+                "fromPortId": "IN",
+                "toPortId": "OUT_A",
+                "gainDb": {
+                  "kind": "fixed",
+                  "value": -1
+                }
+              }
+            ]
+          },
+          {
+            "id": "b",
+            "name": "选通 B 路",
+            "routes": [
+              {
+                "fromPortId": "IN",
+                "toPortId": "OUT_B",
+                "gainDb": {
+                  "kind": "channelTable",
+                  "values": {
+                    "DWDM_CH28": -1.2,
+                    "DWDM_CH30": -1.5
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "demo-laser",
+        "iconKey": "laser",
+        "name": "激光器",
+        "ports": [
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ],
+            "opticalEmitter": {
+              "powerDbm": {
+                "kind": "parameter",
+                "parameterId": "power"
+              },
+              "rinDbHz": {
+                "kind": "parameter",
+                "parameterId": "rin"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "power",
+            "name": "信号光输出功率",
+            "kind": "numeric",
+            "unit": "dBm",
+            "valueKind": "opticalValue",
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 8.0102999566
+            },
+            "overridable": true
+          },
+          {
+            "id": "rin",
+            "name": "相对强度噪声（估算）",
+            "unit": "dB/Hz",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": -155
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "demo-switch",
+        "iconKey": "opticalSwitch",
+        "name": "光开关",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "inputRating": {
+              "unit": "dBm",
+              "max": 20
+            }
+          },
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "switchStates": [
+          {
+            "id": "pass",
+            "name": "导通",
+            "routes": [
+              {
+                "fromPortId": "IN",
+                "toPortId": "OUT",
+                "gainDb": {
+                  "kind": "fixed",
+                  "value": -2
+                }
+              }
+            ]
+          },
+          {
+            "id": "block",
+            "name": "阻断",
+            "routes": []
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "demo-rf10",
+        "iconKey": "amplifier",
+        "name": "射频放大器（10 dB）",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "RF",
+            "direction": "in",
+            "inputRating": {
+              "unit": "dBm",
+              "max": 1
+            }
+          },
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "RF",
+            "direction": "out"
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "rf",
+            "fromPortId": "IN",
+            "toPortId": "OUT",
+            "gainDb": {
+              "kind": "fixed",
+              "value": 10
+            },
+            "nfDb": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "iip3Dbm": {
+              "kind": "parameter",
+              "parameterId": "iip3"
+            },
+            "inputP1Dbm": {
+              "kind": "parameter",
+              "parameterId": "p1"
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "iip3",
+            "name": "输入三阶截点（估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 13
+            }
+          },
+          {
+            "id": "p1",
+            "name": "输入 1 dB 压缩点（估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "demo-rf5",
+        "iconKey": "amplifier",
+        "name": "射频放大器（5 dB）",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "RF",
+            "direction": "in",
+            "inputRating": {
+              "unit": "dBm",
+              "max": 1
+            }
+          },
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "RF",
+            "direction": "out"
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "rf",
+            "fromPortId": "IN",
+            "toPortId": "OUT",
+            "gainDb": {
+              "kind": "fixed",
+              "value": 5
+            },
+            "nfDb": {
+              "kind": "fixed",
+              "value": 6
+            },
+            "iip3Dbm": {
+              "kind": "parameter",
+              "parameterId": "iip3"
+            },
+            "inputP1Dbm": {
+              "kind": "parameter",
+              "parameterId": "p1"
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "iip3",
+            "name": "输入三阶截点（估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 13
+            }
+          },
+          {
+            "id": "p1",
+            "name": "输入 1 dB 压缩点（估算）",
+            "unit": "dBm",
+            "kind": "numeric",
+            "valueKind": "rfValue",
+            "overridable": true,
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "demo-supply",
+        "iconKey": "dcSupply",
+        "name": "直流电源",
+        "ports": [
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "DC_POWER",
+            "direction": "out",
+            "outputVoltageV": {
+              "kind": "fixed",
+              "value": 10
+            },
+            "supplyCapacity": {
+              "unit": "W",
+              "value": {
+                "kind": "fixed",
+                "value": 7
+              }
+            }
+          }
+        ],
+        "dcSupply": true
+      },
+      {
+        "kind": "component",
+        "id": "demo-converter",
+        "iconKey": "dcConverter",
+        "name": "直流变换器（DC/DC）",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "DC_POWER",
+            "direction": "in"
+          },
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "DC_POWER",
+            "direction": "out",
+            "outputVoltageV": {
+              "kind": "fixed",
+              "value": 5
+            }
+          }
+        ],
+        "transfers": [
+          {
+            "kind": "dc",
+            "fromPortId": "IN",
+            "toPortId": "OUT",
+            "efficiency": {
+              "kind": "fixed",
+              "value": 0.8
+            },
+            "capacity": {
+              "unit": "W",
+              "value": {
+                "kind": "fixed",
+                "value": 6
+              }
+            }
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "id": "demo-load",
+        "name": "直流负载",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "DC_POWER",
+            "direction": "in",
+            "inputRating": {
+              "unit": "V",
+              "min": 4
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "powerW",
+            "name": "负载功耗",
+            "kind": "numeric",
+            "unit": "W",
+            "valueKind": "fixed",
+            "range": {
+              "min": 0
+            },
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "overridable": true
+          }
+        ],
+        "dcLoad": {
+          "portId": "IN",
+          "powerW": {
+            "kind": "parameter",
+            "parameterId": "powerW"
+          }
+        }
+      }
+    ],
+    "moduleDefinitions": [
+      {
+        "kind": "module",
+        "id": "system",
+        "name": "系统",
+        "ports": [],
+        "instances": [
+          {
+            "id": "TX_A",
+            "name": "发射机箱 A",
+            "definitionId": "tx"
+          },
+          {
+            "id": "TX_B",
+            "name": "发射机箱 B",
+            "definitionId": "tx"
+          },
+          {
+            "id": "RX_A",
+            "name": "接收机箱 A",
+            "definitionId": "rx"
+          },
+          {
+            "id": "RX_B",
+            "name": "接收机箱 B",
+            "definitionId": "rx"
+          },
+          {
+            "id": "layoutDemo",
+            "name": "嵌套机箱布局",
+            "definitionId": "layoutDemo-System"
+          },
+          {
+            "id": "deviceDemo",
+            "name": "器件配置",
+            "definitionId": "deviceDemo-system"
+          }
+        ],
+        "connections": [
+          {
+            "id": "spare",
+            "from": {
+              "instanceId": "TX_B",
+              "portId": "OPT_OUT"
+            },
+            "to": {
+              "instanceId": "RX_B",
+              "portId": "OPT_IN"
+            },
+            "mediaKind": "OPTICAL_FIBER"
+          },
+          {
+            "id": "control",
+            "from": {
+              "instanceId": "TX_B",
+              "portId": "CONTROL_OUT"
+            },
+            "to": {
+              "instanceId": "RX_B",
+              "portId": "CONTROL_IN"
+            },
+            "mediaKind": "RJ45_CABLE"
+          }
+        ],
+        "cableBundles": [
+          {
+            "id": "mpo-12",
+            "coreCount": 12,
+            "cores": [
+              {
+                "id": "wdm",
+                "a": {
+                  "pin": 1,
+                  "endpoint": {
+                    "instanceId": "TX_A",
+                    "portId": "OPT_OUT"
+                  }
+                },
+                "b": {
+                  "pin": 12,
+                  "endpoint": {
+                    "instanceId": "RX_A",
+                    "portId": "OPT_IN"
+                  }
+                }
+              },
+              {
+                "id": "return",
+                "a": {
+                  "pin": 2,
+                  "endpoint": {
+                    "instanceId": "TX_A",
+                    "portId": "RETURN_IN"
+                  }
+                },
+                "b": {
+                  "pin": 11,
+                  "endpoint": {
+                    "instanceId": "RX_A",
+                    "portId": "RETURN_OUT"
+                  }
+                }
+              },
+              {
+                "id": "open",
+                "a": {
+                  "pin": 3,
+                  "endpoint": {
+                    "instanceId": "TX_A",
+                    "portId": "TEST_OUT"
+                  }
+                },
+                "b": {
+                  "pin": 10
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "tx",
+        "name": "发射机箱",
+        "ports": [
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          },
+          {
+            "id": "RETURN_IN",
+            "name": "回传输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          },
+          {
+            "id": "TEST_OUT",
+            "name": "测试输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28"
+            ]
+          },
+          {
+            "id": "CONTROL_OUT",
+            "name": "控制输出",
+            "type": "CONTROL",
+            "direction": "out"
+          }
+        ],
+        "instances": [
+          {
+            "id": "source",
+            "name": "射频信号源",
+            "definitionId": "rf-source"
+          },
+          {
+            "id": "mzm",
+            "name": "调制器（MZM）",
+            "definitionId": "mzm"
+          },
+          {
+            "id": "laser",
+            "name": "激光器",
+            "definitionId": "demo-laser"
+          },
+          {
+            "id": "optical-switch",
+            "name": "光开关",
+            "definitionId": "demo-switch",
+            "switchStateId": "pass"
+          },
+          {
+            "id": "rf10",
+            "name": "射频放大器（10 dB）",
+            "definitionId": "demo-rf10"
+          },
+          {
+            "id": "rf5",
+            "name": "射频放大器（5 dB）",
+            "definitionId": "demo-rf5"
+          },
+          {
+            "id": "dc-supply",
+            "name": "直流电源",
+            "definitionId": "demo-supply"
+          },
+          {
+            "id": "dc-converter",
+            "name": "直流变换器（DC/DC）",
+            "definitionId": "demo-converter"
+          },
+          {
+            "id": "dc-direct",
+            "name": "直供负载",
+            "definitionId": "demo-load"
+          },
+          {
+            "id": "dc-converted",
+            "name": "经变换器供电的负载",
+            "definitionId": "demo-load",
+            "parameterOverrides": {
+              "powerW": {
+                "kind": "fixed",
+                "value": 4
+              }
+            }
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "OPT_OUT",
+            "target": {
+              "instanceId": "optical-switch",
+              "portId": "OUT"
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "id": "insertionLoss",
+            "name": "最大透过状态光插损",
+            "kind": "numeric",
+            "unit": "dB",
+            "valueKind": "opticalValue",
+            "range": {
+              "min": 0
+            },
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "overridable": true
+          },
+          {
+            "id": "dcDirectLoadW",
+            "name": "直供负载功耗",
+            "kind": "numeric",
+            "unit": "W",
+            "valueKind": "fixed",
+            "range": {
+              "min": 0
+            },
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "overridable": true
+          }
+        ],
+        "parameterMappings": [
+          {
+            "parameterId": "insertionLoss",
+            "target": {
+              "instanceId": "mzm",
+              "parameterId": "insertionLoss"
+            }
+          },
+          {
+            "parameterId": "dcDirectLoadW",
+            "target": {
+              "instanceId": "dc-direct",
+              "parameterId": "powerW"
+            }
+          }
+        ],
+        "connections": [
+          {
+            "id": "rf-feed",
+            "from": {
+              "instanceId": "source",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "mzm",
+              "portId": "RF_IN"
+            },
+            "mediaKind": "RF_COAX"
+          },
+          {
+            "id": "laser-feed",
+            "from": {
+              "instanceId": "laser",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "mzm",
+              "portId": "SUPPLY"
+            },
+            "mediaKind": "OPTICAL_FIBER"
+          },
+          {
+            "id": "mzm-switch",
+            "from": {
+              "instanceId": "mzm",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "optical-switch",
+              "portId": "IN"
+            },
+            "mediaKind": "OPTICAL_FIBER"
+          },
+          {
+            "id": "rf-budget-in",
+            "from": {
+              "instanceId": "source",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "rf10",
+              "portId": "IN"
+            },
+            "mediaKind": "RF_COAX"
+          },
+          {
+            "id": "rf-budget-between",
+            "from": {
+              "instanceId": "rf10",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "rf5",
+              "portId": "IN"
+            },
+            "mediaKind": "RF_COAX"
+          },
+          {
+            "id": "dc-feed",
+            "from": {
+              "instanceId": "dc-supply",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "dc-converter",
+              "portId": "IN"
+            }
+          },
+          {
+            "id": "dc-direct-feed",
+            "from": {
+              "instanceId": "dc-supply",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "dc-direct",
+              "portId": "IN"
+            }
+          },
+          {
+            "id": "dc-converted-feed",
+            "from": {
+              "instanceId": "dc-converter",
+              "portId": "OUT"
+            },
+            "to": {
+              "instanceId": "dc-converted",
+              "portId": "IN"
+            }
+          }
+        ],
+        "physicalEnclosure": {
+          "widthMm": 440,
+          "depthMm": 350,
+          "heightMm": 44.45
+        }
+      },
+      {
+        "kind": "module",
+        "id": "rx",
+        "name": "接收机箱",
+        "ports": [
+          {
+            "id": "OPT_IN",
+            "name": "光输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          },
+          {
+            "id": "RETURN_OUT",
+            "name": "回传输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH28",
+              "DWDM_CH30"
+            ]
+          },
+          {
+            "id": "MM_IN",
+            "name": "多模光输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "MM850"
+            ]
+          },
+          {
+            "id": "CONTROL_IN",
+            "name": "控制输入",
+            "type": "CONTROL",
+            "direction": "in"
+          }
+        ],
+        "instances": [
+          {
+            "id": "pd",
+            "name": "探测器（PD）",
+            "definitionId": "pd"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "OPT_IN",
+            "target": {
+              "instanceId": "pd",
+              "portId": "IN"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "layoutDemo-System",
+        "name": "系统",
+        "ports": [],
+        "instances": [
+          {
+            "id": "TX_A",
+            "name": "发射机箱 A",
+            "definitionId": "layoutDemo-TX_CHASSIS"
+          },
+          {
+            "id": "TX_B",
+            "name": "发射机箱 B",
+            "definitionId": "layoutDemo-TX_CHASSIS"
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "layoutDemo-TX_CHASSIS",
+        "name": "发射机箱",
+        "ports": [
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "physicalEnclosure": {
+          "widthMm": 440,
+          "depthMm": 350,
+          "heightMm": 44.45
+        },
+        "instances": [
+          {
+            "id": "TX_SLOT",
+            "name": "发射插盒",
+            "definitionId": "layoutDemo-slot"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "OPT_OUT",
+            "target": {
+              "instanceId": "TX_SLOT",
+              "portId": "OPT_OUT"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "layoutDemo-slot",
+        "name": "发射插盒",
+        "ports": [
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "physicalEnclosure": {
+          "widthMm": 175,
+          "depthMm": 220,
+          "heightMm": 40
+        },
+        "instances": [
+          {
+            "id": "TX_CBB",
+            "name": "发射 CBB 模块",
+            "definitionId": "layoutDemo-cbb"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "OPT_OUT",
+            "target": {
+              "instanceId": "TX_CBB",
+              "portId": "OPT_OUT"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "layoutDemo-cbb",
+        "name": "发射 CBB 模块",
+        "ports": [
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "physicalEnclosure": {
+          "widthMm": 90,
+          "depthMm": 120,
+          "heightMm": 25
+        },
+        "instances": [
+          {
+            "id": "MZM_MODULE",
+            "name": "调制器模块（MZM）",
+            "definitionId": "layoutDemo-mzm"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "OPT_OUT",
+            "target": {
+              "instanceId": "MZM_MODULE",
+              "portId": "OPT_OUT"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "layoutDemo-mzm",
+        "name": "调制器模块（MZM）",
+        "ports": [
+          {
+            "id": "OPT_OUT",
+            "name": "光输出",
+            "type": "OPTICAL",
+            "direction": "out"
+          }
+        ],
+        "instances": [
+          {
+            "id": "MZM_OPTICAL",
+            "name": "马赫–曾德尔调制器",
+            "definitionId": "layoutDemo-mzm-optical"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "OPT_OUT",
+            "target": {
+              "instanceId": "MZM_OPTICAL",
+              "portId": "OPT_OUT"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "deviceDemo-system",
+        "name": "系统",
+        "ports": [],
+        "instances": [
+          {
+            "id": "board",
+            "name": "收发电路板",
+            "definitionId": "deviceDemo-board",
+            "parameterOverrides": {
+              "modulatorLoss": {
+                "kind": "fixed",
+                "value": 4
+              },
+              "mode": "normal"
+            }
+          },
+          {
+            "id": "rf",
+            "name": "射频电路板",
+            "definitionId": "deviceDemo-rf-pcb"
+          },
+          {
+            "id": "mux",
+            "name": "合波器",
+            "definitionId": "deviceDemo-mux"
+          },
+          {
+            "id": "demux",
+            "name": "分波器",
+            "definitionId": "deviceDemo-demux"
+          },
+          {
+            "id": "swA",
+            "name": "光开关 A",
+            "definitionId": "deviceDemo-switch",
+            "switchStateId": "a"
+          },
+          {
+            "id": "swB",
+            "name": "光开关 B",
+            "definitionId": "deviceDemo-switch",
+            "switchStateId": "b"
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "deviceDemo-board",
+        "name": "独立收发电路板",
+        "ports": [
+          {
+            "id": "TX_OUT",
+            "name": "发射光输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH30"
+            ]
+          },
+          {
+            "id": "RX_IN",
+            "name": "接收光输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "MM850"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "id": "modulatorLoss",
+            "name": "最大透过状态光插损",
+            "kind": "numeric",
+            "unit": "dB",
+            "valueKind": "fixed",
+            "range": {
+              "min": 0,
+              "max": 20
+            },
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "overridable": true
+          },
+          {
+            "kind": "enum",
+            "id": "mode",
+            "name": "电路板工作模式",
+            "options": [
+              "normal",
+              "standby"
+            ],
+            "defaultValue": "standby",
+            "overridable": true
+          }
+        ],
+        "instances": [
+          {
+            "id": "TX_CH30",
+            "name": "CH30 发射模块",
+            "definitionId": "deviceDemo-tx30"
+          },
+          {
+            "id": "RX_850",
+            "name": "850 nm 接收模块",
+            "definitionId": "deviceDemo-rx850"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "TX_OUT",
+            "target": {
+              "instanceId": "TX_CH30",
+              "portId": "OUT"
+            }
+          },
+          {
+            "portId": "RX_IN",
+            "target": {
+              "instanceId": "RX_850",
+              "portId": "IN"
+            }
+          }
+        ],
+        "parameterMappings": [
+          {
+            "parameterId": "modulatorLoss",
+            "target": {
+              "instanceId": "TX_CH30",
+              "parameterId": "modulatorLoss"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "deviceDemo-tx30",
+        "name": "CH30 发射模块",
+        "ports": [
+          {
+            "id": "OUT",
+            "name": "输出",
+            "type": "OPTICAL",
+            "direction": "out",
+            "channelIds": [
+              "DWDM_CH30"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "id": "modulatorLoss",
+            "name": "最大透过状态光插损",
+            "kind": "numeric",
+            "unit": "dB",
+            "valueKind": "fixed",
+            "range": {
+              "min": 0,
+              "max": 20
+            },
+            "defaultValue": {
+              "kind": "fixed",
+              "value": 3
+            },
+            "overridable": true
+          }
+        ],
+        "instances": [
+          {
+            "id": "mzm",
+            "name": "调制器（MZM）",
+            "definitionId": "deviceDemo-mzm"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "OUT",
+            "target": {
+              "instanceId": "mzm",
+              "portId": "OPT_OUT"
+            }
+          }
+        ],
+        "parameterMappings": [
+          {
+            "parameterId": "modulatorLoss",
+            "target": {
+              "instanceId": "mzm",
+              "parameterId": "modulatorLoss"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "module",
+        "id": "deviceDemo-rx850",
+        "name": "850 nm 接收模块",
+        "ports": [
+          {
+            "id": "IN",
+            "name": "输入",
+            "type": "OPTICAL",
+            "direction": "in",
+            "channelIds": [
+              "MM850"
+            ]
+          }
+        ],
+        "instances": [
+          {
+            "id": "pd",
+            "name": "850 nm 探测器（PD）",
+            "definitionId": "deviceDemo-pd850"
+          }
+        ],
+        "portMappings": [
+          {
+            "portId": "IN",
+            "target": {
+              "instanceId": "pd",
+              "portId": "OPT_IN"
+            }
+          }
+        ]
+      }
+    ],
+    "instanceSettings": [
+      {
+        "instancePath": [
+          "TX_A",
+          "optical-switch"
+        ],
+        "switchStateId": "pass"
+      },
+      {
+        "instancePath": [
+          "TX_B",
+          "optical-switch"
+        ],
+        "switchStateId": "pass"
+      }
+    ],
+    "namedLinks": [
+      {
+        "id": "full",
+        "name": "跨机箱电光—光电链路",
+        "channelId": "DWDM_CH28",
+        "from": {
+          "instancePath": [
+            "TX_A",
+            "source"
+          ],
+          "portId": "OUT"
+        },
+        "to": {
+          "instancePath": [
+            "RX_A",
+            "pd"
+          ],
+          "portId": "RF_OUT"
+        },
+        "via": [
+          {
+            "scopePath": [
+              "TX_A"
+            ],
+            "connectionId": "rf-feed"
+          },
+          {
+            "scopePath": [],
+            "bundleId": "mpo-12",
+            "coreId": "wdm"
+          }
+        ],
+        "trial": {
+          "frequencyGHz": 2,
+          "inputPowerDbm": 0,
+          "noiseBandwidthHz": 1000000,
+          "measurementNoisePsd": 4.0038821e-21
+        }
+      },
+      {
+        "id": "pure-rf",
+        "name": "两级纯射频链路预算",
+        "from": {
+          "instancePath": [
+            "TX_A",
+            "source"
+          ],
+          "portId": "OUT"
+        },
+        "to": {
+          "instancePath": [
+            "TX_A",
+            "rf5"
+          ],
+          "portId": "OUT"
+        },
+        "trial": {
+          "frequencyGHz": 2,
+          "inputPowerDbm": -20,
+          "noiseBandwidthHz": 1000000,
+          "measurementNoisePsd": 4.0038821e-21
+        }
+      },
+      {
+        "id": "draft",
+        "name": "B 箱电光—光电链路",
+        "from": {
+          "instancePath": [
+            "TX_B",
+            "source"
+          ],
+          "portId": "OUT"
+        },
+        "to": {
+          "instancePath": [
+            "RX_B",
+            "pd"
+          ],
+          "portId": "RF_OUT"
+        },
+        "channelId": "DWDM_CH28",
+        "trial": {
+          "frequencyGHz": 2,
+          "inputPowerDbm": 0,
+          "noiseBandwidthHz": 1000000,
+          "measurementNoisePsd": 4.0038821e-21
+        }
+      },
+      {
+        "id": "tx-only",
+        "name": "A 箱激光器至调制器",
+        "from": {
+          "instancePath": [
+            "TX_A",
+            "laser"
+          ],
+          "portId": "OUT"
+        },
+        "to": {
+          "instancePath": [
+            "TX_A",
+            "mzm"
+          ],
+          "portId": "SUPPLY"
+        },
+        "channelId": "DWDM_CH28"
+      },
+      {
+        "id": "wdm30",
+        "name": "同一纤芯上的 CH30",
+        "channelId": "DWDM_CH30",
+        "from": {
+          "instancePath": [
+            "TX_A",
+            "optical-switch"
+          ],
+          "portId": "OUT"
+        },
+        "to": {
+          "instancePath": [
+            "RX_A"
+          ],
+          "portId": "OPT_IN"
+        },
+        "via": [
+          {
+            "scopePath": [],
+            "bundleId": "mpo-12",
+            "coreId": "wdm"
+          }
+        ],
+        "trial": {
+          "frequencyGHz": 2,
+          "opticalSources": [
+            {
+              "endpoint": {
+                "instancePath": [
+                  "TX_A",
+                  "optical-switch"
+                ],
+                "portId": "OUT"
+              },
+              "channelId": "DWDM_CH30",
+              "powerDbm": 0
+            }
+          ]
+        }
+      }
+    ],
+    "layout": {
+      "physical": [
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_A",
+            "TX_SLOT",
+            "TX_CBB",
+            "MZM_MODULE",
+            "MZM_OPTICAL"
+          ],
+          "enclosurePath": [
+            "layoutDemo",
+            "TX_A",
+            "TX_SLOT",
+            "TX_CBB"
+          ],
+          "xMm": 20,
+          "yMm": 30,
+          "rotationDeg": 0
+        },
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_B",
+            "TX_SLOT",
+            "TX_CBB",
+            "MZM_MODULE",
+            "MZM_OPTICAL"
+          ],
+          "enclosurePath": [
+            "layoutDemo",
+            "TX_B",
+            "TX_SLOT",
+            "TX_CBB"
+          ],
+          "xMm": 35,
+          "yMm": 40,
+          "rotationDeg": 90
+        },
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_A",
+            "TX_SLOT"
+          ],
+          "enclosurePath": [
+            "layoutDemo",
+            "TX_A"
+          ],
+          "xMm": 10,
+          "yMm": 25,
+          "rotationDeg": 0
+        },
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_B",
+            "TX_SLOT"
+          ],
+          "enclosurePath": [
+            "layoutDemo",
+            "TX_B"
+          ],
+          "xMm": 70,
+          "yMm": 55,
+          "rotationDeg": 0
+        },
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_A",
+            "TX_SLOT",
+            "TX_CBB"
+          ],
+          "enclosurePath": [
+            "layoutDemo",
+            "TX_A",
+            "TX_SLOT"
+          ],
+          "xMm": 15,
+          "yMm": 40,
+          "rotationDeg": 90
+        },
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_B",
+            "TX_SLOT",
+            "TX_CBB"
+          ],
+          "enclosurePath": [
+            "layoutDemo",
+            "TX_B",
+            "TX_SLOT"
+          ],
+          "xMm": 35,
+          "yMm": 60,
+          "rotationDeg": 0
+        },
+        {
+          "instancePath": [
+            "TX_A",
+            "mzm"
+          ],
+          "enclosurePath": [
+            "TX_A"
+          ],
+          "xMm": 20,
+          "yMm": 40,
+          "rotationDeg": 0
+        }
+      ],
+      "topology": [
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_A"
+          ],
+          "x": 40,
+          "y": 80
+        },
+        {
+          "instancePath": [
+            "layoutDemo",
+            "TX_B"
+          ],
+          "x": 300,
+          "y": 80
+        }
+      ]
+    },
+    "analyses": [
+      {
+        "id": "analysis-full",
+        "name": "跨机箱电光—光电链路 · 输入功率扫描",
+        "modelId": "link-budget",
+        "modelVersion": "1",
+        "frequencyGHz": 2,
+        "excitation": {
+          "inputPowerDbm": 0,
+          "noiseBandwidthHz": 1000000,
+          "measurementNoisePsd": 4.0038821e-21
+        },
+        "observations": [
+          {
+            "metricId": "gain",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "rf-output-power",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "noise-figure",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "noise-output-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "noise-added-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "noise-input-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "noise-power",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "optical-power",
+            "target": {
+              "kind": "link",
+              "linkId": "full",
+              "endpoint": {
+                "instancePath": [
+                  "RX_A",
+                  "pd"
+                ],
+                "portId": "IN"
+              }
+            }
+          },
+          {
+            "metricId": "pd-current",
+            "target": {
+              "kind": "link",
+              "linkId": "full",
+              "endpoint": {
+                "instancePath": [
+                  "RX_A",
+                  "pd"
+                ],
+                "portId": "IN"
+              }
+            }
+          },
+          {
+            "metricId": "modulation-slope",
+            "target": {
+              "kind": "link",
+              "linkId": "full",
+              "endpoint": {
+                "instancePath": [
+                  "TX_A",
+                  "mzm"
+                ],
+                "portId": "OUT"
+              }
+            }
+          },
+          {
+            "metricId": "modulation-depth",
+            "target": {
+              "kind": "link",
+              "linkId": "full",
+              "endpoint": {
+                "instancePath": [
+                  "TX_A",
+                  "mzm"
+                ],
+                "portId": "OUT"
+              }
+            }
+          },
+          {
+            "metricId": "cascade-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "iip3-total",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "sfdr3-density",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          },
+          {
+            "metricId": "sfdr3-band",
+            "target": {
+              "kind": "link",
+              "linkId": "full"
+            }
+          }
+        ],
+        "figure": {
+          "axis": "inputPowerDbm",
+          "grid": "linear-count",
+          "start": "-40",
+          "stop": "0",
+          "spacing": "21",
+          "list": "",
+          "scale": "linear",
+          "auto": false,
+          "hiddenMetrics": []
+        }
+      },
+      {
+        "id": "analysis-pure-rf",
+        "name": "两级纯射频链路预算 · 输入功率扫描",
+        "modelId": "link-budget",
+        "modelVersion": "1",
+        "frequencyGHz": 2,
+        "excitation": {
+          "inputPowerDbm": -20,
+          "noiseBandwidthHz": 1000000,
+          "measurementNoisePsd": 4.0038821e-21
+        },
+        "observations": [
+          {
+            "metricId": "gain",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "rf-output-power",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "noise-figure",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "noise-output-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "noise-added-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "noise-input-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "noise-power",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "cascade-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "iip3-total",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "sfdr3-density",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          },
+          {
+            "metricId": "sfdr3-band",
+            "target": {
+              "kind": "link",
+              "linkId": "pure-rf"
+            }
+          }
+        ],
+        "figure": {
+          "axis": "inputPowerDbm",
+          "grid": "linear-count",
+          "start": "-40",
+          "stop": "-20",
+          "spacing": "21",
+          "list": "",
+          "scale": "linear",
+          "auto": false,
+          "hiddenMetrics": []
+        }
+      },
+      {
+        "id": "analysis-draft",
+        "name": "B 箱电光—光电链路 · 输入功率扫描",
+        "modelId": "link-budget",
+        "modelVersion": "1",
+        "frequencyGHz": 2,
+        "excitation": {
+          "inputPowerDbm": 0,
+          "noiseBandwidthHz": 1000000,
+          "measurementNoisePsd": 4.0038821e-21
+        },
+        "observations": [
+          {
+            "metricId": "gain",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "rf-output-power",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "noise-figure",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "noise-output-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "noise-added-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "noise-input-psd",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "noise-power",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "optical-power",
+            "target": {
+              "kind": "link",
+              "linkId": "draft",
+              "endpoint": {
+                "instancePath": [
+                  "RX_B",
+                  "pd"
+                ],
+                "portId": "IN"
+              }
+            }
+          },
+          {
+            "metricId": "pd-current",
+            "target": {
+              "kind": "link",
+              "linkId": "draft",
+              "endpoint": {
+                "instancePath": [
+                  "RX_B",
+                  "pd"
+                ],
+                "portId": "IN"
+              }
+            }
+          },
+          {
+            "metricId": "modulation-slope",
+            "target": {
+              "kind": "link",
+              "linkId": "draft",
+              "endpoint": {
+                "instancePath": [
+                  "TX_B",
+                  "mzm"
+                ],
+                "portId": "OUT"
+              }
+            }
+          },
+          {
+            "metricId": "modulation-depth",
+            "target": {
+              "kind": "link",
+              "linkId": "draft",
+              "endpoint": {
+                "instancePath": [
+                  "TX_B",
+                  "mzm"
+                ],
+                "portId": "OUT"
+              }
+            }
+          },
+          {
+            "metricId": "cascade-iip3",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "iip3-total",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "sfdr3-density",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          },
+          {
+            "metricId": "sfdr3-band",
+            "target": {
+              "kind": "link",
+              "linkId": "draft"
+            }
+          }
+        ],
+        "figure": {
+          "axis": "inputPowerDbm",
+          "grid": "linear-count",
+          "start": "-40",
+          "stop": "0",
+          "spacing": "21",
+          "list": "",
+          "scale": "linear",
+          "auto": false,
+          "hiddenMetrics": []
+        }
+      }
+    ]
+  }
+}

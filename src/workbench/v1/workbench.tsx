@@ -50,6 +50,7 @@ import './properties/properties.css';
 type Props = {
   store: ProjectStore;
   loadExample: () => Project;
+  loadAnalog: () => Project;
   newProject: () => Project;
 };
 
@@ -73,7 +74,7 @@ function closeWorkbenchMenu() {
   for (const menu of document.querySelectorAll<HTMLDetailsElement>('.v1-main-menu details[open]')) menu.open = false;
 }
 
-export function Workbench({ store, loadExample, newProject }: Props) {
+export function Workbench({ store, loadExample, loadAnalog, newProject }: Props) {
   const library = useLibrary();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { project, selection, canUndo, canRedo } = state;
@@ -672,7 +673,8 @@ export function Workbench({ store, loadExample, newProject }: Props) {
         </div>
         <div className="v1-project-actions" role="group" aria-label="工程操作">
           <button type="button" onClick={() => openProject(newProject)}>新建工程</button>
-          <button type="button" onClick={() => openProject(loadExample)}>加载示例</button>
+          <button type="button" onClick={() => openProject(loadExample)}>光电系统示例</button>
+          <button type="button" onClick={() => openProject(loadAnalog)}>模拟光端机示例</button>
           <button type="button" onClick={() => openProject(()=>parseProjectJson(dualMzmExample))}>双平行 MZM 频谱示例</button>
           <button type="button" onClick={() => { closeWorkbenchMenu(); fileInput.current?.click(); }}>打开工程</button>
           <button type="button" onClick={downloadProject}>保存工程</button>
