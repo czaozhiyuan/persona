@@ -30,7 +30,7 @@ const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 const git = (args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const fieldExamples = readdirSync(join('examples', 'field')).sort().map(name => 'field/' + name);
 mkdirSync(join(outputDir, 'field'), { recursive: true });
-const examples = ['v1-project.json', 'v1-tx-only.json', 'v1-analytic-migration.json', ...fieldExamples].map(name => {
+const examples = ['v1-project.json', 'v1-system.json', 'v1-analog.json', 'v1-tx-only.json', 'v1-analytic-migration.json', ...fieldExamples].map(name => {
   const path = join(outputDir, name);
   copyFileSync(join('examples', name), path);
   const data = readFileSync(path);

@@ -59,7 +59,29 @@ Get-FileHash artifacts/v1/persona-v1.html -Algorithm SHA256
 
 ### V1 示例验收
 
-顶栏「加载示例」打开[完整系统](examples/v1-project.json)。通过「打开工程 JSON」也可打开该文件或[独立发射机箱](examples/v1-tx-only.json)。
+启动时打开[光电系统示例](examples/v1-system.json)。顶栏可切换到[模拟光端机示例](examples/v1-analog.json)。原有的[草稿与缺参样例](examples/v1-project.json)和[独立发射机箱](examples/v1-tx-only.json)仍可用「打开工程」导入。
+
+两个默认示例各有 5 条链路。点「参数计算 → 链路预算」切换当前链路，展开噪声、失真或光电转换段查看分项。点「扫描与 Figure → 已保存分析」选择输入功率扫描，点「运行扫描」后可导出 CSV。器件参数可在框图中选中器件后查看或改写。已保存的分析和链路试算各自保存激励条件。
+
+### 模拟光端机示例
+
+| 链路 | 试算条件 | 预期读数 |
+| --- | --- | --- |
+| Ku 上行 1、2 | 14 GHz、−20 dBm，分别使用 1311、1351 nm | 增益 −8.016 dB，输出 −28.016 dBm，NF 32.062 dB |
+| L 下行 | 1.5 GHz、−20 dBm，1371 nm 直调，原工程实例覆盖 10 dBm | 增益 −8.959 dB，输出 −28.959 dBm，NF 42.101 dB |
+| 离散线、控制 | 发光 0 dBm，灵敏度 −20 dBm，过载上限 0 dBm | 分别收光 −3、−1 dBm，余量 17、19 dB |
+
+保留原器件增益、响应度、光功率、实例覆盖与信号连线。两条跨箱光纤各估损 1 dB。两端 WDM 每次通过损耗 1 dB。补接四个数字插盒内的 5 V 光模块供电，增加三路 220 V、100 W 示例电源。按激光器 5 W、MZM 偏置电路 1 W、PD 0.5 W、放大器 1.5 W、直调激光器 3 W、光模块 1.5 W、控制板 2 W 和 80% 电源效率估算。机房、天线及独立插盒的交流输入分别为 30、17.5、4.375 W。交流输入为固定工作点，修改直流功耗后需同步更新交流负载。光模块量级参考 [Cisco SFP 功耗](https://www.cisco.com/c/en/us/products/collateral/interfaces-modules/gigabit-ethernet-gbic-sfp-modules/datasheet-c78-366584.html)。
+
+### 两个示例的估算边界
+
+- 采用 50 Ω、1 MHz 等效噪声带宽，外部测量噪声按 290 K 的 kT。连续光源 RIN 取 −155 dB/Hz，直调取 −145 dB/Hz，参考 [ORTE 1310 nm](https://www.orte-photonics88.com/caseinfo-1310nm-dfb-lasers.html) 和 [Optilab DFB](https://media.digikey.com/pdf/Data%20Sheets/Optilab%20PDFs/DFB-1550H-PM.pdf)。MZM 偏置 90°。PD 暗电流取 10 nA，量级参考 [Coherent 20 GHz PD](https://www.coherent.com/content/dam/coherent/site/en/resources/datasheet/networking/20ghz-ultra-high-power-photodetector.pdf)。外接 50 Ω 无额外有源接收噪声，备用有源模式的 500 V/W 不参与默认计算。
+- 放大级输入 P1dB / IIP3 估为 1 / 13 dBm，参考 [HMC606](https://www.analog.com/en/products/hmc606-die.html) 的输出指标减去其增益。保留各级原增益与 NF。直调模型不提供整链路基波失真、IIP3 或 SFDR3。固定参数仅用于工作点估算，不能推断全频段性能。
+- 新增输入范围仅作示例告警阈值。交流按 ±10%，直流按 ±5%，放大器按输入压缩点，MZM 射频取 10 dBm，直调射频取 0 dBm，PD 光输入取 10 dBm，其他无额定值的无源光输入及供光口取 20 dBm。所有补值均为工程假设，跨波段资料仅参考量级，不能作为实际器件额定值或实测数据。
+
+### 光电系统示例
+
+CH30 按光开关输出面独立注入 0 dBm 进行纤芯预算，与 CH28 的全链路计算分开。原示例的电源超载用于演示告警。
 
 1. **跨机箱链路。** 在「计算 → 查看链路预算」选择「跨机箱电光—光电链路」。系统沿 DWDM_CH28 自动追溯到发射机箱 A 的激光器，经 MZM、光开关和 MPO 纤芯到达接收机箱 A 的 PD。
 2. **核对正交小信号幅度估算。** 示例采用 2 GHz、0 dBm 激励、8.0103 dBm 光源、3 dB 最大透过插损、2 dB 开关损耗、5 V 半波电压及 0.8 A/W 响应度。PD 直接驱动外部 50 Ω 时，平均光功率为 0 dBm，平均光电流为 0.8 mA，输出约 −31.9952 dBm、5.61985 mVrms、15.8953 mVpp。将发射机箱 A 的光开关切换为「阻断」，预算显示路径断开。恢复「导通」后重新计算。

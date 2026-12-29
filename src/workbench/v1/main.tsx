@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 
 import { createRoot } from 'react-dom/client';
-import exampleJson from '../../../examples/v1-project.json?raw';
+import analogJson from '../../../examples/v1-analog.json?raw';
+import exampleJson from '../../../examples/v1-system.json?raw';
 import type { Project } from '../../model/v1/types';
 import { createProjectStore } from '../../state/v1/project-store';
 import { parseProjectJson } from '../../storage/v1/project-json';
@@ -19,5 +20,5 @@ const newProject = (): Project => ({
 const store = createProjectStore(loadExample(), () => new SpectrumWorker());
 window.addEventListener('pagehide', () => store.spectrum.cancel());
 createRoot(document.getElementById('root')!).render(
-  <Workbench store={store} loadExample={loadExample} newProject={newProject} />,
+  <Workbench store={store} loadExample={loadExample} loadAnalog={() => parseProjectJson(analogJson)} newProject={newProject} />,
 );
