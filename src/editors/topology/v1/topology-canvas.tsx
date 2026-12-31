@@ -910,7 +910,7 @@ function EditableTopologyCanvas({ multiplex, project, instances, modulePath, sel
     const powerLabels = directions?.map(d => {
       const inner = data.wire.kind === 'mapping' && d.from.instancePath.length === data.scope.length;
       const reverse = nodeId(hierarchyKey(d.from.instancePath)) !== edge.source || handleId(d.from.portId, inner) !== edge.sourceHandle;
-      return { reverse, text: (d.lossDb ? '起始 ' : '') + totalText(d.start, 2) };
+      return { reverse, text: (d.lossDb ? '起始 ' : '') + totalText(d.start) };
     });
     return { ...edge, selected, data: { ...data,
       powerLabels, caption: directions ? undefined : data.caption,

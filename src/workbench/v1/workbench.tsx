@@ -1,3 +1,4 @@
+import { formatNumber } from './format-number';
 import type { Rect, XYPosition } from '@xyflow/react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ControlRoutingCanvas } from '../../editors/topology/v1/control-routing-canvas';
@@ -755,7 +756,7 @@ export function Workbench({ store, loadExample, loadAnalog, newProject }: Props)
                     {linkOptions.namedLinks.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
                   </select></label>
                   {category === 'links' && selectedLink && <><label><input type="checkbox" checked={showMetrics} onChange={e => setShowMetrics(e.target.checked)} />显示指标</label>
-                    {!opticalLink && !controlLink && Number.isFinite(conditions.frequencyGHz) && <small>{conditions.frequencyGHz} GHz</small>}
+                    {!opticalLink && !controlLink && Number.isFinite(conditions.frequencyGHz) && <small>{formatNumber(conditions.frequencyGHz)} GHz</small>}
                     {issue && <small role="status" title={issue}>{issue}</small>}</>}
                 </div>}
                 store={store} state={state} module={active} pathResult={canvasPath} graph={linkOptions.graph} rename={renameSelection}

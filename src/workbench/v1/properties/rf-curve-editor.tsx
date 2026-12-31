@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import { useId, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -90,9 +91,9 @@ export function RfCurveEditor({ title, scope, unit, range, source, fixed, apply,
     </section> : noDbGrid ? <p role="alert">字段范围内没有可用的 −20 至 +20 dB、0.5 dB 网格值。</p> : <>
       <div className="v1-curve-meta">
         <span>单击添加折点，拖动调整</span>
-        <span>频率步进 1 GHz{points.length > 0 && ` · 数值步进 ${axis.step} ${unit}`}</span>
+        <span>频率步进 1 GHz{points.length > 0 && ` · 数值步进 ${formatNumber(axis.step)} ${unit}`}</span>
         {(range?.min !== undefined || range?.max !== undefined) && <span>字段范围 {range?.min === Number.MIN_VALUE ? '> 0'
-          : `${range?.min ?? '−∞'} 至 ${range?.max ?? '+∞'}`} {unit}</span>}
+          : `${range?.min === undefined ? '−∞' : formatNumber(range.min)} 至 ${range?.max === undefined ? '+∞' : formatNumber(range.max)}`} {unit}</span>}
       </div>
       {!points.length ? <div className="v1-curve-start">
         <label>起始值 ({unit})<input type="number" step="any" value={start} onChange={e => setStart(e.target.value)} /></label>
@@ -116,7 +117,7 @@ export function RfCurveEditor({ title, scope, unit, range, source, fixed, apply,
             {Array.from({ length: 9 }, (_, i) => {
               const y = axis.max - (axis.max - axis.min) * i / 8;
               return <g key={i}><line y1={i * 12.5 + '%'} y2={i * 12.5 + '%'} x2="100%" className={db && i === 4 ? 'v1-curve-zero' : undefined} />
-                {i % 2 === 0 && <text x="-9" y={i * 12.5 + '%'} dy="4" textAnchor="end">{db && y > 0 ? '+' : ''}{Number(y.toPrecision(6))}</text>}</g>;
+                {i % 2 === 0 && <text x="-9" y={i * 12.5 + '%'} dy="4" textAnchor="end">{db && y > 0 ? '+' : ''}{formatNumber(y)}</text>}</g>;
             })}
             <svg width="100%" height="100%" viewBox="0 0 67 100" preserveAspectRatio="none" className="v1-curve-line">
               <polyline vectorEffect="non-scaling-stroke" fill="none" points={points.map(([x, y]) => `${x},${yPercent(y)}`).join(' ')} />
@@ -130,7 +131,7 @@ export function RfCurveEditor({ title, scope, unit, range, source, fixed, apply,
         </div>
         <div className="v1-curve-point">
           <label>当前折点<select value={selected} onChange={e => { select(Number(e.target.value)); setExact(undefined); }}>
-            {points.map(([x, y], i) => <option key={i} value={i}>{x} GHz · {y} {unit}</option>)}
+            {points.map(([x, y], i) => <option key={i} value={i}>{formatNumber(x)} GHz · {formatNumber(y)} {unit}</option>)}
           </select></label>
           {!db && <><label>精确数值 ({unit})<input type="number" step="any" value={exact ?? point[1]} onChange={e => setExact(e.target.value)} /></label>
             <button type="button" disabled={!validExact} onClick={() => setPointValue(Number(exact))}>应用数值</button></>}

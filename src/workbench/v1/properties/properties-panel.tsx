@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import { portDirectionLabels } from '../../../model/v1/types';
 import { moduleName } from '../../../state/v1/module-name';
 import { componentIconLabels, portDisplayName, portTypeLabels, transferLabels } from '../labels';
@@ -165,7 +166,7 @@ export function PropertiesPanel({ store, occurrence, occurrences, receiverQuery,
             : source && sourceLabels[source.kind];
           return <details key={parameter.id} data-effective-parameter={parameter.id}>
             <summary>{parameter.name}<span className="v1-parameter-value">{effective
-              ? `${formatValue(effective.value, '；')}${parameter.kind === 'numeric' ? ' ' + parameter.unit : ''} · ${sourceLabel}`
+              ? `${formatValue(effective.value, '；', formatNumber)}${parameter.kind === 'numeric' ? ' ' + parameter.unit : ''} · ${sourceLabel}`
               : '未设置'}</span></summary>
             {controlling && <div className="v1-property-effective">
               <p>由上级「{controlling.name}」的「{controlling.parameterName}」设置。</p>
@@ -202,7 +203,7 @@ export function PropertiesPanel({ store, occurrence, occurrences, receiverQuery,
           const label = (id: string) => portDisplayName(definition.ports.find(port => port.id === id)!, true, definition.ports);
           return <p className="v1-property-effective" key={JSON.stringify([transfer.fromPortId, transfer.toPortId])}>
             {label(transfer.toPortId)} / {label(transfer.secondPortId)} · {first.availability === 'available'
-              ? `${first.value}% / ${Number((100 - first.value).toPrecision(12))}%` : '分光比未设置'}
+              ? `${formatNumber(first.value)}% / ${formatNumber(100 - first.value)}%` : '分光比未设置'}
           </p>;
         })}
         {detectors.map(pd => <ReceiverPreview key={JSON.stringify([pd.fromPortId, pd.toPortId])} pd={pd}

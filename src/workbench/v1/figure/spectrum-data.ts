@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import type { AnalysisConfiguration, SpectrumSettings } from '../../../model/v1/analysis';
 import type { Project } from '../../../model/v1/types';
 import { analysisInputs, listAnalysisParameters } from '../../../engine/v1/analysis-parameters';
@@ -19,6 +20,7 @@ export type Trace = {
   xUnit: string;
   unit: string;
   method: string;
+  displayMethod?: string;
   points: [number, number][];
   opticalCarrierHz?: number;
 };
@@ -48,6 +50,12 @@ export function describeSpectrum(
   const s = config.spectrum ?? defaultSpectrum,
     traces: Trace[] = [],
     details: string[] = [];
+  // Preserve unrounded metadata for spectrum CSV and SVG snapshots.
+  const displayDetails: string[] = [];
+  function detail(raw: string, display = raw) {
+    details.push(raw);
+    displayDetails.push(display);
+  }
   const selected = new Set(
     config.observations.flatMap((o) => (o.target.endpoint ? [signalPortKey(o.target.endpoint)] : []))
   );
@@ -58,7 +66,7 @@ export function describeSpectrum(
       kind: string,
       xUnit: string,
       unit: string,
-      method: string,
+      method: string | ((format: (value: number) => string) => string),
       points: [number, number][],
       suffix = '',
       opticalCarrierHz?: number
@@ -68,7 +76,8 @@ export function describeSpectrum(
         kind,
         xUnit,
         unit,
-        method,
+        method: typeof method === 'string' ? method : method(String),
+        displayMethod: typeof method === 'string' ? undefined : method(formatNumber),
         opticalCarrierHz,
         points: points.sort((a, b) => a[0] - b[0]),
       });
@@ -78,11 +87,11 @@ export function describeSpectrum(
       try {
         modes = opticalModes(o.signal, s);
       } catch (error) {
-        details.push(name + ' · ' + (error instanceof Error ? error.message : String(error)));
+        detail(name + ' · ' + (error instanceof Error ? error.message : String(error)));
         continue;
       }
       const { fields } = modes;
-      if (!fields.length) details.push(name + ' · 零光场（无谱线）');
+      if (!fields.length) detail(name + ' · 零光场（无谱线）');
       for (const f of fields) {
         const power: [number, number][] = [],
           phase: [number, number][] = [];
@@ -120,14 +129,18 @@ export function describeSpectrum(
           '稳态波形',
           'ns',
           'V',
-          '有限双边谱重建；解析长期平均 ' + w.meanLoadedPowerW + ' W / ' + r.reference.impedanceOhm + ' Ω',
+          fmt => '有限双边谱重建；解析长期平均 ' + fmt(w.meanLoadedPowerW) + ' W / ' + fmt(r.reference.impedanceOhm) + ' Ω',
           w.voltageV.map((v, i) => [i * w.dtS * 1e9, v])
         );
       }
-      details.push(name + ' · 加载 DC ' + r.dcV + ' V · 总平均功率 ' + r.totalPowerW + ' W');
+      const powerText = (fmt: (n: number) => string) =>
+        name + ' · 加载 DC ' + fmt(r.dcV) + ' V · 总平均功率 ' + fmt(r.totalPowerW) + ' W';
+      detail(powerText(String), powerText(formatNumber));
       if (o.detection) {
         const dc = o.detection.meanCurrentA;
-        details.push(name + ' · PD 平均电流 ' + (dc.availability === 'available' ? dc.value + ' A' : dc.reason));
+        const label = name + ' · PD 平均电流 ';
+        if (dc.availability === 'available') detail(label + dc.value + ' A', label + formatNumber(dc.value) + ' A');
+        else detail(label + dc.reason);
       }
     }
   }
@@ -141,11 +154,11 @@ export function describeSpectrum(
   for (const [key, endpoint] of rfPorts) {
     const name = [...endpoint.instancePath, endpoint.portId].join('/');
     const links = project.namedLinks?.filter((l) => l.to && signalPortKey(l.to) === key) ?? [];
-    if (!links.length) details.push(name + ' · 连续噪声 PSD（dBm/Hz）缺少绑定到此端口的链路噪声预算。');
+    if (!links.length) detail(name + ' · 连续噪声 PSD（dBm/Hz）缺少绑定到此端口的链路噪声预算。');
     for (const link of links) {
       const trial = link.trial;
       if (!trial) {
-        details.push(link.name + ' · 噪声预算缺少试算条件。');
+        detail(link.name + ' · 噪声预算缺少试算条件。');
         continue;
       }
       const reading = solveAnalysisPoint(project, {
@@ -166,7 +179,7 @@ export function describeSpectrum(
           method: '独立链路单边含源总噪声预算 · ' + link.name + ' · ' + JSON.stringify(trial),
           points: [[trial.frequencyGHz, dbm(reading.value)]],
         });
-      else details.push(link.name + ' · 连续噪声 PSD：' + (reading && 'reason' in reading ? reading.reason : '不可用'));
+      else detail(link.name + ' · 连续噪声 PSD：' + (reading && 'reason' in reading ? reading.reason : '不可用'));
     }
   }
   const metrics = config.observations.map((o) => {
@@ -193,6 +206,7 @@ export function describeSpectrum(
     id,
     time,
     traces,
+    displayDetails,
     summary: {
       analysis,
       methods: lineConvention + ' 保留器件截断后的有限谱；数值残差按实际谱线功率显示。',

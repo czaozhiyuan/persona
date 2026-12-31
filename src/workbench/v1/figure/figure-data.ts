@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import type {
   AnalysisConfiguration,
   FigureComparison,
@@ -54,7 +55,7 @@ export const snapshotInfo = (run: FigureRun) => ({
   parameters: run.parameters,
   ...(run.capture.analysis.spectrum && {diagnostics:run.task.points.flatMap(p=>p.diagnostics.map(d=>({x:p.x,...d}))) }),
 });
-export const formatNumber = (n: number) => Number(n.toPrecision(7)).toString();
+export { formatNumber };
 export const resultText = (r: SimulationResult) =>
   r.status === 'ok' ? formatNumber(r.value) : r.status === 'log-zero' ? '−∞（零功率）' : r.reason;
 export function defaultFigure(link?: NamedLink): FigureConfig {

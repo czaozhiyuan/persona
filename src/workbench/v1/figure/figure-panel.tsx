@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analysisModels, isLocalDistortion } from '../../../engine/v1/analysis-model';
 import { FixedSpectrum, SpectrumControls } from './spectrum-panel';
@@ -649,8 +650,8 @@ export function FigurePanel({ store, project, options, selectedLink, spectrumTar
       })}
       {microring && <div className="figure-tools">
         {rings.map(({key,label,result}) => result.status === 'ok' ? <div key={key}>
-          <span>{label} · IN 单位光场 · 固定 FSR {result.value.fsrGHz} GHz，调谐中心 {result.value.tuningGHz} GHz ±2 FSR
-            {result.value.linewidthGHz ? ' · 腔线宽 ' + result.value.linewidthGHz.toPrecision(5) + ' GHz · 加载 Q ' + result.value.loadedQ?.toPrecision(5) : ' · 无可分辨的半高线宽'}</span>
+          <span>{label} · IN 单位光场 · 固定 FSR {formatNumber(result.value.fsrGHz)} GHz，调谐中心 {formatNumber(result.value.tuningGHz)} GHz ±2 FSR
+            {result.value.linewidthGHz ? ' · 腔线宽 ' + formatNumber(result.value.linewidthGHz) + ' GHz · 加载 Q ' + (result.value.loadedQ === undefined ? '—' : formatNumber(result.value.loadedQ)) : ' · 无可分辨的半高线宽'}</span>
           {ringUndersampled(result.value,ringXs) && <span role="status">{label} · 谐振线宽内采样不足，请按线宽细化。</span>}
         </div> : <span key={key} role="alert">{label} · {result.reason}</span>)}
         {!!validRings.length && <button onClick={() => { try {

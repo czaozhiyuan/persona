@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import { useEffect, useRef } from 'react';
 import type { LinkBudgetPoint } from '../../../engine/v1/link-budget';
 
@@ -50,14 +51,14 @@ export function RfScanPlot({ points, metric, selected }: {
       ctx.moveTo(left, lineY);
       ctx.lineTo(right, lineY);
       ctx.stroke();
-      ctx.fillText(value.toFixed(1), left - 8, lineY + 4);
+      ctx.fillText(formatNumber(value), left - 8, lineY + 4);
     }
     ctx.textAlign = 'left';
     ctx.fillText(points[0][metric].unit, left, 15);
-    ctx.fillText(`${points[0].frequencyGHz} GHz`, left, bottom + 22);
+    ctx.fillText(`${formatNumber(points[0].frequencyGHz)} GHz`, left, bottom + 22);
     if (points.length > 1) {
       ctx.textAlign = 'right';
-      ctx.fillText(`${points.at(-1)!.frequencyGHz} GHz`, right, bottom + 22);
+      ctx.fillText(`${formatNumber(points.at(-1)!.frequencyGHz)} GHz`, right, bottom + 22);
     }
 
     ctx.strokeStyle = '#207365';

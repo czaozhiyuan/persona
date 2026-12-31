@@ -262,7 +262,7 @@ export function SpectrumPlot({
       )}
       {displayed.map(({ t, label }, i) => (
         <div key={i} style={{ color: colors[i % colors.length] }}>
-          {label} · {t.method}
+          {label} · {t.displayMethod ?? t.method}
         </div>
       ))}
       <p>{current.summary.methods}</p>
@@ -273,7 +273,7 @@ export function SpectrumPlot({
           {m.method}
         </p>
       ))}
-      {current.summary.details.map((line, i) => (
+      {current.displayDetails.map((line, i) => (
         <div key={i}>{line}</div>
       ))}
       {current.summary.diagnostics.map((d, i) => (

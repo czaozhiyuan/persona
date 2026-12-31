@@ -31,9 +31,9 @@ test('a TTL to TTL link highlights both control legs, the selected MPO core and 
     assert.match(root.captions.get(canvasEdgeKey('core', 'mpo', tx + rx))!, new RegExp('插损 ' + loss + ' dB'));
     assert.equal(root.captions.get(canvasEdgeKey('connection', 'tx-' + tx)), '控制');
     const notes = (id: string) => captionNotes(annotations.nodes.get(JSON.stringify([id, 'sfp']))!).map(n => n.text);
-    assert.ok(notes(tx).includes('光出 0.0 dBm'));
-    assert.ok(notes(rx).includes('光入 -' + loss + '.0 dBm'));
-    assert.ok(notes(rx).includes('接收余量 ' + (20 - loss) + '.0 dB'));
+    assert.ok(notes(tx).includes('光出 0 dBm'));
+    assert.ok(notes(rx).includes('光入 -' + loss + ' dBm'));
+    assert.ok(notes(rx).includes('接收余量 ' + (20 - loss) + ' dB'));
     assert.ok(!annotations.nodes.has(JSON.stringify(['ctl-' + tx])));
   }
 });
@@ -46,9 +46,9 @@ test('canvas annotates the selected optical supply, mapped chassis and MPO core 
   assert.equal(point.kind, 'conversion');
   const annotations = linkAnnotations(graph, path, point);
   const details = (path: string[]) => annotations.nodes.get(JSON.stringify(path))!.map(n => n.detail).join(' / ');
-  assert.match(details(from.instancePath), /光出 5.0 dBm/);
+  assert.match(details(from.instancePath), /光出 5 dBm/);
   assert.match(details(['TX_A', 'mzm']), /Vπ 5 V/);
-  assert.match(details(['TX_A', 'mzm']), /RF 入 0\.0 dBm/);
+  assert.match(details(['TX_A', 'mzm']), /RF 入 0 dBm/);
   assert.match(details(['RX_A', 'pd']), /响应度 0.8 A.W/);
   assert.doesNotMatch(details(['RX_A', 'pd']), /增益/);
   assert.ok(!annotations.nodes.has(JSON.stringify(['RX_B', 'pd'])));
@@ -74,8 +74,8 @@ test('RF readings show absolute power at the default drive and remove old values
     linkAnnotations(graph, path, budget.calculatePath(path, { frequencyGHz, inputPowerDbm }));
   const rf5 = JSON.stringify(['TX_A', 'rf5']);
   const labels = annotate(1).nodes.get(rf5)!.map(n => n.text);
-  assert.ok(labels.includes('RF 出 15.0 dBm') && labels.includes('增益 5.0 dB'));
-  assert.ok(annotate(1, -20).nodes.get(rf5)!.some(n => n.text === 'RF 出 -5.0 dBm'));
+  assert.ok(labels.includes('RF 出 15 dBm') && labels.includes('增益 5 dB'));
+  assert.ok(annotate(1, -20).nodes.get(rf5)!.some(n => n.text === 'RF 出 -5 dBm'));
   assert.equal(annotate(68).nodes.size, 0);
   const invalid = budget.resolveNamedLink({ ...link, to: undefined });
   assert.equal(linkAnnotations(graph, invalid, budget.calculatePath(invalid, { frequencyGHz: 1 })).nodes.size, 0);
@@ -89,7 +89,7 @@ test('a standalone optical path only reports optical port readings along its res
   const optical = createOpticalBudgetForGraph(graph).calculateSourcePath(path.trace, { endpoint: from, channelId, powerDbm: 3 });
   const notes = linkAnnotations(graph, path, undefined, optical);
   const target = notes.nodes.get(JSON.stringify(supply.to.ref.instancePath))!;
-  assert.ok(target.some(n => n.text === '光入 3.0 dBm'));
+  assert.ok(target.some(n => n.text === '光入 3 dBm'));
   assert.ok(target.every(n => !/RF|损耗/.test(n.text)));
 });
 
@@ -131,7 +131,7 @@ test('a continuous optical source feeding a detector has no numeric RF annotatio
   assert.equal(point.kind, 'conversion');
   assert.ok(point.continuousWave);
   const notes = linkAnnotations(buildSignalGraph(cw), path, point).nodes.get(JSON.stringify(['detector']))!;
-  assert.ok(notes.some(n => n.text === '光入 2.0 dBm'));
+  assert.ok(notes.some(n => n.text === '光入 2 dBm'));
   assert.ok(notes.every(n => !n.text.includes('RF')));
   assert.deepEqual(notes.filter(n => n.kind === 'power').map(n => n.role), ['in']);
 });

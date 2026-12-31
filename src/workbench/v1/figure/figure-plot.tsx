@@ -380,7 +380,7 @@ export function FigurePlot({
               <tbody>
                 {selected.task.points.slice(tablePage * 25, tablePage * 25 + 25).map((p, i) => (
                   <tr key={i} aria-current={tablePage * 25 + i === index}>
-                    <td>{p.x}</td>
+                    <td>{formatNumber(p.x)}</td>
                     {p.results.map(({ result: r }, j) => (
                       <td key={j}>{resultText(r)}</td>
                     ))}

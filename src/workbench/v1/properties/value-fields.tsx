@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import { parameterValueKinds } from '../../../model/v1/parameters';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -43,13 +44,13 @@ export function enumLabel(value: string): string {
 
 type ValueKind = EmpiricalValue['kind'];
 
-export function formatValue(value?: ParameterValue, separator = '\n'): string {
+export function formatValue(value?: ParameterValue, separator = '\n', numberText: (n: number) => string = String): string {
   if (value === undefined) return '';
   if (typeof value === 'string') return enumLabel(value);
   switch (value.kind) {
-    case 'fixed': return String(value.value);
-    case 'rfCurve': return value.points.map(row => row.join(', ')).join(separator);
-    case 'channelTable': return Object.entries(value.values).map(row => row.join(', ')).join(separator);
+    case 'fixed': return numberText(value.value);
+    case 'rfCurve': return value.points.map(row => row.map(numberText).join(', ')).join(separator);
+    case 'channelTable': return Object.entries(value.values).map(([key, n]) => key + ', ' + (n === undefined ? '' : numberText(n))).join(separator);
   }
 }
 
@@ -123,7 +124,7 @@ function CurveField({ name, label, value, required, autosave, title, scope, unit
     {kindInput && <input type="hidden" name={kindInput} value={applied?.kind ?? 'rfCurve'} />}
     <input ref={input} type="hidden" name={name} value={formatValue(kindInput ? applied : curve)} />
     <span>{label}</span>
-    {curve && <details><summary>{curve.points.length} 个折点</summary><pre>{formatValue(curve)}</pre></details>}
+    {curve && <details><summary>{curve.points.length} 个折点</summary><pre>{formatValue(curve, '\n', formatNumber)}</pre></details>}
     <button type="button" onClick={() => setOpen(true)}>编辑曲线</button>
     {curve && !required && <button type="button" data-skip-autosave onClick={() => update()}>清空曲线</button>}
     {open && <RfCurveEditor title={title} scope={scope} unit={unit} range={range}
