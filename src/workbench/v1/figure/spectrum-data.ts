@@ -1,4 +1,4 @@
-import { formatNumber } from '../format-number';
+import { displayJsonValue, formatNumber } from '../format-number';
 import type { AnalysisConfiguration, SpectrumSettings } from '../../../model/v1/analysis';
 import type { Project } from '../../../model/v1/types';
 import { analysisInputs, listAnalysisParameters } from '../../../engine/v1/analysis-parameters';
@@ -37,7 +37,11 @@ export function displayTrace(trace: Trace, coordinate: SpectrumSettings['coordin
     return [x, value];
   });
   if (coordinate === 'wavelength') points.reverse();
-  return { ...trace, xUnit, method: axis + '；' + trace.method, points };
+  return {
+    ...trace, xUnit, points,
+    method: axis + '；' + trace.method,
+    displayMethod: axis + '；' + (trace.displayMethod ?? trace.method),
+  };
 }
 const dbm = (w: number) => (w === 0 ? -Infinity : 30 + 10 * Math.log10(w));
 export function describeSpectrum(
@@ -100,9 +104,10 @@ export function describeSpectrum(
           phase.push([l.frequencyHz, (Math.atan2(l.amplitude.im, l.amplitude.re) * 180) / Math.PI]);
         }
         const suffix = ' · ' + f.polarization + ' / ' + (f.coherenceId ?? '独立场');
-        const method = '参考载频 ' + f.carrierHz + ' Hz；正光频率；光场 Fourier 系数';
-        trace('光谱线功率', 'Hz', 'dBm', method + '，|E|² W', power, suffix, f.carrierHz);
-        trace('光场复相位', 'Hz', 'deg', method + '，arg E', phase, suffix, f.carrierHz);
+        const method = (suffix: string) => (fmt: (n: number) => string) =>
+          '参考载频 ' + fmt(f.carrierHz) + ' Hz；正光频率；光场 Fourier 系数' + suffix;
+        trace('光谱线功率', 'Hz', 'dBm', method('，|E|² W'), power, suffix, f.carrierHz);
+        trace('光场复相位', 'Hz', 'deg', method('，arg E'), phase, suffix, f.carrierHz);
       }
     } else if (o.rfPower) {
       const r = o.rfPower;
@@ -170,16 +175,18 @@ export function describeSpectrum(
         excitation: trial,
         observations: [{ metricId: 'noise-output-psd', target: { kind: 'link', linkId: link.id, endpoint } }],
       }).results[0]?.result;
-      if (reading?.status === 'ok')
+      if (reading?.status === 'ok') {
+        const prefix = '独立链路单边含源总噪声预算 · ' + link.name + ' · ';
         traces.push({
           kind: '连续噪声 PSD',
           label: name + ' · ' + link.name,
           xUnit: 'GHz',
           unit: 'dBm/Hz',
-          method: '独立链路单边含源总噪声预算 · ' + link.name + ' · ' + JSON.stringify(trial),
+          method: prefix + JSON.stringify(trial),
+          displayMethod: prefix + JSON.stringify(trial, displayJsonValue),
           points: [[trial.frequencyGHz, dbm(reading.value)]],
         });
-      else detail(link.name + ' · 连续噪声 PSD：' + (reading && 'reason' in reading ? reading.reason : '不可用'));
+      } else detail(link.name + ' · 连续噪声 PSD：' + (reading && 'reason' in reading ? reading.reason : '不可用'));
     }
   }
   const metrics = config.observations.map((o) => {

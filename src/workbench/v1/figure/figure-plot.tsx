@@ -1,3 +1,4 @@
+import { displayJsonValue } from '../format-number';
 import { useMemo, useRef, useState } from 'react';
 import { csvFor, formatNumber, plottedY, resultText, seriesFor, snapshotInfo, valueAt } from './figure-data';
 import type { FigureRun, FigureSeries } from './figure-data';
@@ -409,7 +410,7 @@ export function FigurePlot({
                     method: r.result.method,
                   })),
                 },
-                null,
+                displayJsonValue,
                 2
               )}
             </pre>

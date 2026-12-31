@@ -10,3 +10,10 @@ export function formatNumber(value: number): string {
     ? scientific.format(value).replace('E', 'e')
     : decimal.format(value);
 }
+
+// For the human-readable conditions panel only. Keep compact scientific notation as text.
+export function displayJsonValue(_key: string, value: unknown) {
+  if (typeof value !== 'number') return value;
+  const text = formatNumber(value);
+  return text.includes('e') || !Number.isFinite(value) ? text : Number(text);
+}
