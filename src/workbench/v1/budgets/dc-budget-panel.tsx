@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import { useMemo } from 'react';
 import { calculateDcBudget } from '../../../engine/v1/dc-budget';
 import type { DcBudget } from '../../../engine/v1/dc-budget';
@@ -21,7 +22,7 @@ function OutputColumns({ output }: { output: Output }) {
     <td data-metric="dc-capacity"><Metric metric={output.capacityW} /></td>
     <td data-metric="dc-margin">
       {output.capacityStatus === 'over_capacity' && output.marginW.availability === 'available'
-        ? <strong className="v1-budget-warning">超载 {(-output.marginW.value).toFixed(1)} W</strong>
+        ? <strong className="v1-budget-warning">超载 {formatNumber(-output.marginW.value)} W</strong>
         : <Metric metric={output.marginW} />}
     </td>
   </>;

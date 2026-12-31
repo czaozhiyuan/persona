@@ -1,7 +1,7 @@
+import { formatNumber } from '../format-number';
 import { loadedVoltages } from '../../../engine/v1/conversion-budget';
 import { DEFAULT_RF_INPUT_POWER_DBM } from '../../../engine/v1/rf-budget';
 import { distortionMethod, mzm1dBDepth } from '../../../engine/v1/distortion-budget';
-import type { BudgetMetric } from '../../../engine/v1/budget-metric';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import type { createLinkBudget, LinkBudgetConditions, LinkBudgetPoint, RfScanRange } from '../../../engine/v1/link-budget';
@@ -17,10 +17,6 @@ const statusLabels = { valid: '可计算', partial: '部分可计算', error: '�
 
 type PortLabels = Pick<LinkOptions, 'showEndpoint' | 'showPort'>;
 
-function DistortionMetric({ metric }: { metric: BudgetMetric }) {
-  return metric.availability === 'available' ? <>{Number(metric.value.toPrecision(9))} {metric.unit}</> : <Metric metric={metric}/>;
-}
-
 function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
   point: LinkBudgetPoint; labels: PortLabels; locate: (endpoint: EndpointRef) => void;
 }) {
@@ -28,7 +24,7 @@ function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
   const voltages = loadedVoltages(point.powerDbm);
   const dml = point.kind === 'conversion' && (point.partialDml || point.segments.some(s => s.transmitter.kind === 'dml'));
   return <div className="v1-point-details" data-budget-status={point.status}>
-    <h4>{Number.isFinite(point.frequencyGHz) ? `${point.frequencyGHz} GHz` : '频率未设'} · {point.frequencyGHz === 0 && '低频极限参考 · '}{point.kind === 'conversion' && (dml ? '直调小信号幅度估算 · ' : '正交小信号幅度估算 · ')}{statusLabels[point.status]}</h4>
+    <h4>{Number.isFinite(point.frequencyGHz) ? `${formatNumber(point.frequencyGHz)} GHz` : '频率未设'} · {point.frequencyGHz === 0 && '低频极限参考 · '}{point.kind === 'conversion' && (dml ? '直调小信号幅度估算 · ' : '正交小信号幅度估算 · ')}{statusLabels[point.status]}</h4>
     <dl className="v1-budget-metrics">
       {(['gainDb', 'powerDbm', 'nfDb'] as const).map(key => <div key={key}>
         <dt>{key === 'gainDb' && point.kind === 'conversion' ? '小信号射频增益' : scanMetrics[key]}</dt><dd data-metric={key}><Metric metric={point[key]} /></dd>
@@ -41,15 +37,15 @@ function PointDetails({ point, labels: { showEndpoint, showPort }, locate }: {
     {point.kind !== 'unresolved' && point.distortion && <details><summary>失真预算 · P1dB / IIP3 / SFDR3</summary>
       <p>加载 50 Ω · {distortionMethod}。SFDR3 使用含源输入折算噪声与等效噪声带宽。</p>
       <dl className="v1-budget-metrics">
-        <div><dt>链路输入 IIP3（每音）</dt><dd><DistortionMetric metric={point.distortion.iip3}/></dd></div>
-        <div><dt>IIP3 对应双音总输入功率</dt><dd><DistortionMetric metric={point.distortion.total}/></dd></div>
-        <div><dt>SFDR3 密度</dt><dd><DistortionMetric metric={point.distortion.density}/></dd></div>
-        <div><dt>带内 SFDR3</dt><dd><DistortionMetric metric={point.distortion.inBand}/></dd></div>
+        <div><dt>链路输入 IIP3（每音）</dt><dd><Metric metric={point.distortion.iip3}/></dd></div>
+        <div><dt>IIP3 对应双音总输入功率</dt><dd><Metric metric={point.distortion.total}/></dd></div>
+        <div><dt>SFDR3 密度</dt><dd><Metric metric={point.distortion.density}/></dd></div>
+        <div><dt>带内 SFDR3</dt><dd><Metric metric={point.distortion.inBand}/></dd></div>
       </dl>
       <div className="v1-budget-table"><table><thead><tr><th>器件 RF 输入</th><th>参考输出</th><th>局部输入 P1dB（单音）</th><th>局部输入 IIP3（每音）</th></tr></thead>
         <tbody>{point.distortion.stages.map((s,i) => <tr key={i}><th>{showEndpoint(s.input)}</th><td>{showEndpoint(s.output)}</td>
-          <td><DistortionMetric metric={s.p1}/>{s.legacyP1 && <small> · 理想 MZM 基波根 m = {mzm1dBDepth.toPrecision(12)}；Legacy 近似 −0.4 + 20 log₁₀(Vπ) = <DistortionMetric metric={s.legacyP1}/></small>}</td>
-          <td>{s.iip3 === 'ideal' ? '∞（显式理想）' : <DistortionMetric metric={s.iip3}/>}</td></tr>)}</tbody>
+          <td><Metric metric={s.p1}/>{s.legacyP1 && <small> · 理想 MZM 基波根 m = {formatNumber(mzm1dBDepth)}；Legacy 近似 −0.4 + 20 log₁₀(Vπ) = <Metric metric={s.legacyP1}/></small>}</td>
+          <td>{s.iip3 === 'ideal' ? '∞（显式理想）' : <Metric metric={s.iip3}/>}</td></tr>)}</tbody>
       </table></div>
     </details>}
     {point.kind !== 'unresolved' && point.noise && <details><summary>噪声分项 · 加载 50 Ω · 单边 PSD</summary>
@@ -216,7 +212,7 @@ export function LinkBudgetPanel({ trialControls, diagnostics, link, budget, sing
             onChange={event => setFrequency(Number(event.target.value))}>
             {!selectedPoint && <option value="" disabled>请选择扫描频点</option>}
             {scan.points.map(point => <option key={point.frequencyGHz} value={point.frequencyGHz}>
-              {point.frequencyGHz} GHz · {statusLabels[point.status]}{point.kind === 'conversion' && point.segments.some(s => s.extrapolated) && ' · 线性外推'}
+              {formatNumber(point.frequencyGHz)} GHz · {statusLabels[point.status]}{point.kind === 'conversion' && point.segments.some(s => s.extrapolated) && ' · 线性外推'}
             </option>)}
           </select></label>
         </div>

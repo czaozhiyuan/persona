@@ -100,8 +100,8 @@ export function GridFigure({
   const xName = run.xLabel + ' (' + task.control.unit + ')';
   const yName = run.yLabel + ' (' + task.secondControl!.unit + ')';
   const metric = run.metric + ' (' + run.unit + ')';
-  const xText = 'X = ' + xs[column] + ' ' + task.control.unit;
-  const yText = 'Y = ' + ys[row] + ' ' + task.secondControl!.unit;
+  const xText = 'X = ' + fmt(xs[column]) + ' ' + task.control.unit;
+  const yText = 'Y = ' + fmt(ys[row]) + ' ' + task.secondControl!.unit;
   const status =
     (stale ? '已过期 · ' : '') +
     (task.status === 'complete' || task.points.length === task.total ? '已完成' : '未完成') +
@@ -152,7 +152,7 @@ export function GridFigure({
           <select value={row} onChange={(e) => setRow(Number(e.target.value))}>
             {ys.map((n, i) => (
               <option key={i} value={i}>
-                {n} {task.secondControl!.unit}
+                {fmt(n)} {task.secondControl!.unit}
               </option>
             ))}
           </select>
@@ -162,7 +162,7 @@ export function GridFigure({
           <select value={column} onChange={(e) => setColumn(Number(e.target.value))}>
             {xs.map((n, i) => (
               <option key={i} value={i}>
-                {n} {task.control.unit}
+                {fmt(n)} {task.control.unit}
               </option>
             ))}
           </select>

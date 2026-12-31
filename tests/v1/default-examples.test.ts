@@ -1,3 +1,5 @@
+import { formatMetric } from '../../src/workbench/v1/budgets/format-metric';
+import { formatNumber } from '../../src/workbench/v1/format-number';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -57,6 +59,8 @@ test('DML intercept uses the local RF input and cascades through the optical con
   assert.equal(d.stages.length, 2);
   assert.equal(d.iip3.availability, 'available');
   const expected = -10 * Math.log10(10 ** (-11.11 / 10) + 10 ** ((-13.95880017344 - 13) / 10));
+  assert.equal(formatMetric(d.iip3), '11 dBm');
+  assert.equal(formatMetric(d.inBand), '55.25 dB');
   assert.ok(Math.abs(d.iip3.value - expected) < 1e-8);
   assert.equal(d.inBand.availability, 'available');
   assert.ok(Math.abs(d.inBand.value - 55.24859) < 1e-4);
@@ -74,4 +78,13 @@ test('DML intercept uses the local RF input and cascades through the optical con
   assert.equal(calculate().density.availability, 'unavailable');
   route.iip3Dbm = { kind: 'parameter', parameterId: 'slope' };
   assert.throws(() => calculate(), /dBm/);
+});
+
+test('read-only values round after scaling and preserve small signals, units and special states', () => {
+  assert.deepEqual([1.005, -28.9588, -0, 0, 4.0038821e-21, -0.000123456].map(formatNumber),
+    ['1.01', '-28.96', '0', '0', '4e-21', '-1.23e-4']);
+  assert.equal(formatMetric({ availability: 'available', value: 0.00561985, unit: 'V' }), '5.62 mV');
+  assert.equal(formatMetric({ availability: 'available', value: 0.123456, unit: 'ratio' }), '12.35%');
+  assert.equal(formatMetric({ availability: 'available', value: -Infinity, unit: 'dBm' }), '−∞ dBm');
+  assert.equal(formatMetric({ availability: 'unavailable', reason: '未设置', unit: 'dBm' }), '不可用');
 });

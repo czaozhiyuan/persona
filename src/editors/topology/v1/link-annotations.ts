@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../workbench/v1/format-number';
 import type { BudgetMetric } from '../../../engine/v1/budget-metric';
 import type { LinkBudgetPoint } from '../../../engine/v1/link-budget';
 import type { OpticalBudget } from '../../../engine/v1/optical-budget';
@@ -94,7 +95,7 @@ export function linkAnnotations(graph: SignalGraph, path?: PathResult, point?: L
       power(endpoint, stage.powerDbm, stage.channelId, false, stage.flow, reading);
       const wire = incoming?.edge.source;
       if (digital && incoming && (wire?.kind === 'connection' || wire?.kind === 'cableCore') && wire.lossDb !== undefined) {
-        wireLoss.set(incoming.edge, `插损 ${wire.lossDb} dB`);
+        wireLoss.set(incoming.edge, `插损 ${formatNumber(wire.lossDb)} dB`);
       }
       if (incoming?.opticalLoss) {
         metric(endpoint, 'intrinsicLoss', incoming.opticalLoss.intrinsicLossDb, stage.channelId);

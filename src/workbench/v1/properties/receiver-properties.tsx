@@ -1,3 +1,4 @@
+import { formatNumber } from '../format-number';
 import { portDisplayName } from '../labels';
 import { dmlMode } from '../../../engine/v1/modulator-working-point';
 import { hasReceiverValue, loadedResponse, receiverMode } from '../../../engine/v1/receiver-response';
@@ -61,10 +62,10 @@ export function ReceiverPreview({ pd, instance, query, showPorts }: {
   const gain = loadedResponse(pd, instance, rho, query.frequencyGHz);
   return <section className="v1-receiver-preview">
     <h3>{ports}{active ? '加载转换增益 C(f)' : '有效加载转换增益（自动计算）'}</h3>
-    <p>{gain.availability === 'available' ? <strong>{Number(gain.value.toPrecision(6))} V/W</strong>
+    <p>{gain.availability === 'available' ? <strong>{formatNumber(gain.value)} V/W</strong>
       : active && !hasReceiverValue(pd.loadedGain, instance) ? '请填写加载转换增益 C(f)（V/W）。' : gain.reason}</p>
     {(query.channelId || query.frequencyGHz !== undefined) && <p>当前查询 · {[query.channelId,
-      query.frequencyGHz !== undefined && `${query.frequencyGHz} GHz`].filter(Boolean).join(' · ')}</p>}
+      query.frequencyGHz !== undefined && `${formatNumber(query.frequencyGHz)} GHz`].filter(Boolean).join(' · ')}</p>}
     {active ? <p>RF 预算必填外接 50 Ω 的加载转换增益。响应度可选，仅用于平均光电流。</p> : <>
       <p>R_eff = {mode === 'parallel50' ? '50 Ω ∥ 50 Ω = 25 Ω' : '50 Ω'}。C(f) = ρ(λ) × R_eff × 10^(H_PD(f)/20)。</p>
       {!hasReceiverValue(pd.responseDb, instance) && <p>未设置无源频响，按 0 dB 假定平坦。</p>}
